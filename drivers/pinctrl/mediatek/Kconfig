@@ -164,6 +164,8 @@ config PINCTRL_MT6779
 	help
 	  Say yes here to support pin controller and gpio driver
 	  on MediaTek MT6779 SoC.
+	  In MTK platform, we support virtual gpio and use it to
+	  map specific eint which doesn't have real gpio pin.
 
 config PINCTRL_MT6789
 	tristate "MediaTek MT6789 pin control"
@@ -174,8 +176,6 @@ config PINCTRL_MT6789
 	help
 	  Say yes here to support pin controller and gpio driver
 	  on MediaTek MT6789 SoC.
-	  In MTK platform, we support virtual gpio and use it to
-	  map specific eint which doesn't have real gpio pin.
 
 config PINCTRL_MT6795
 	tristate "MediaTek MT6795 pin control"
