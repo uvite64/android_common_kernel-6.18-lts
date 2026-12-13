@@ -26,6 +26,7 @@
 #define BQ25890_ID			3
 #define BQ25895_ID			7
 #define BQ25896_ID			0
+#define SC8950_ID			2
 
 #define PUMP_EXPRESS_START_DELAY	(5 * HZ)
 #define PUMP_EXPRESS_MAX_TRIES		6
@@ -1294,6 +1295,7 @@ static int bq25890_get_chip_version(struct bq25890_device *bq)
 
 	switch (id) {
 	case BQ25890_ID:
+	case SC8950_ID:
 		bq->chip_version = BQ25890;
 		break;
 
@@ -1633,6 +1635,7 @@ static const struct i2c_device_id bq25890_i2c_ids[] = {
 	{ "bq25892" },
 	{ "bq25895" },
 	{ "bq25896" },
+	{ "sc8950" },
 	{}
 };
 MODULE_DEVICE_TABLE(i2c, bq25890_i2c_ids);
@@ -1642,6 +1645,7 @@ static const struct of_device_id bq25890_of_match[] __maybe_unused = {
 	{ .compatible = "ti,bq25892", },
 	{ .compatible = "ti,bq25895", },
 	{ .compatible = "ti,bq25896", },
+	{ .compatible = "southchip,sc8950", },
 	{ },
 };
 MODULE_DEVICE_TABLE(of, bq25890_of_match);
