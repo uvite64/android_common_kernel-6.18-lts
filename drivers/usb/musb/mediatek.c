@@ -290,6 +290,19 @@ static int mtk_musb_init(struct musb *musb)
 
 	phy_set_mode(glue->phy, glue->phy_mode);
 
+	if (musb->port_mode == MUSB_OTG && glue->role == USB_ROLE_NONE) {
+		switch (usb_get_role_switch_default_mode(glue->dev)) {
+		case USB_DR_MODE_HOST:
+			mtk_otg_switch_set(glue, USB_ROLE_HOST);
+			break;
+		case USB_DR_MODE_PERIPHERAL:
+			mtk_otg_switch_set(glue, USB_ROLE_DEVICE);
+			break;
+		default:
+			break;
+		}
+	}
+
 #if defined(CONFIG_USB_INVENTRA_DMA)
 	musb_writel(musb->mregs, MUSB_HSDMA_INTR,
 		    DMA_INTR_STATUS_MSK | DMA_INTR_UNMASK_SET_MSK);
