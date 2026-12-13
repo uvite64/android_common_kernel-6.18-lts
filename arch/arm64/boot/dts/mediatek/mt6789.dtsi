@@ -779,6 +779,7 @@
 		mfgcfg: clock-controller@13fbf000 {
 			compatible = "mediatek,mt6789-mfgcfg";
 			reg = <0x00 0x13fbf000 0x00 0x1000>;
+			power-domains = <&spm MT6789_POWER_DOMAIN_MFG1>;
 			#clock-cells = <1>;
 		};
 
