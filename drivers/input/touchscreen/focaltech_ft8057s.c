@@ -13,8 +13,10 @@
 #include <linux/of.h>
 #include <linux/slab.h>
 #include <linux/spi/spi.h>
+#include <linux/workqueue.h>
 
 #define FT8057S_FW_NAME			"ft8057s_dpt_fw.bin"
+#define FT8057S_FW_RETRIES		10
 #define FT8057S_ROM_ID_H		0x80
 #define FT8057S_ROM_ID_L		0x57
 
@@ -56,14 +58,17 @@ struct ft8057s_ts {
 	struct mutex bus_lock;
 	struct mutex state_lock;
 	struct completion fw_done;
+	struct delayed_work fw_work;
 	struct drm_panel_follower panel_follower;
 	const struct firmware *fw;
 	u8 *tx_buf;
 	u8 *rx_buf;
+	u32 fw_retries;
 	bool hires;
 	bool irq_enabled;
 	bool is_panel_follower;
 	bool panel_prepared;
+	bool removing;
 };
 
 static u16 ft8057s_crc_kermit(const u8 *data, size_t len)
@@ -430,7 +435,7 @@ static int ft8057s_start_locked(struct ft8057s_ts *ts)
 {
 	int ret;
 
-	if (!ts->fw || !ts->panel_prepared)
+	if (!ts->fw || !ts->panel_prepared || ts->removing)
 		return 0;
 
 	ret = ft8057s_download_fw(ts, ts->fw->data, ts->fw->size);
@@ -498,39 +503,76 @@ static const struct drm_panel_follower_funcs ft8057s_panel_follower_funcs = {
 	.panel_unpreparing = ft8057s_panel_unpreparing,
 };
 
+static void ft8057s_fw_cb(const struct firmware *fw, void *context)
+{
+	struct ft8057s_ts *ts = context;
+	struct device *dev = &ts->spi->dev;
+
+	mutex_lock(&ts->state_lock);
+
+	if (!fw) {
+		if (!ts->removing && ts->fw_retries < FT8057S_FW_RETRIES) {
+			ts->fw_retries++;
+			schedule_delayed_work(&ts->fw_work,
+					      msecs_to_jiffies(1000));
+		} else {
+			dev_err(dev, "failed to load %s\n", FT8057S_FW_NAME);
+		}
+		goto out;
+	}
+
+	ts->fw = fw;
+	if (!ts->removing)
+		ft8057s_start_locked(ts);
+
+out:
+	complete_all(&ts->fw_done);
+	mutex_unlock(&ts->state_lock);
+}
+
+static void ft8057s_fw_work_fn(struct work_struct *work)
+{
+	struct ft8057s_ts *ts = container_of(work, struct ft8057s_ts,
+					    fw_work.work);
+	struct device *dev = &ts->spi->dev;
+	int ret;
+
+	mutex_lock(&ts->state_lock);
+	if (ts->removing) {
+		mutex_unlock(&ts->state_lock);
+		return;
+	}
+
+	reinit_completion(&ts->fw_done);
+	ret = request_firmware_nowait(THIS_MODULE, FW_ACTION_UEVENT,
+				      FT8057S_FW_NAME, dev, GFP_KERNEL,
+				      ts, ft8057s_fw_cb);
+	if (ret)
+		complete_all(&ts->fw_done);
+	mutex_unlock(&ts->state_lock);
+}
+
 static void ft8057s_release_fw(void *data)
 {
 	struct ft8057s_ts *ts = data;
 
+	mutex_lock(&ts->state_lock);
+	ts->removing = true;
+	mutex_unlock(&ts->state_lock);
+
+	cancel_delayed_work_sync(&ts->fw_work);
 	wait_for_completion(&ts->fw_done);
 
 	mutex_lock(&ts->state_lock);
-	if (ts->irq_enabled) {
+	if (!ts->is_panel_follower) {
+		ft8057s_stop_locked(ts);
+	} else if (ts->irq_enabled) {
 		disable_irq(ts->spi->irq);
 		ts->irq_enabled = false;
 	}
 	release_firmware(ts->fw);
 	ts->fw = NULL;
 	mutex_unlock(&ts->state_lock);
-}
-
-static void ft8057s_fw_cb(const struct firmware *fw, void *context)
-{
-	struct ft8057s_ts *ts = context;
-	struct device *dev = &ts->spi->dev;
-
-	if (!fw) {
-		dev_err(dev, "failed to load %s\n", FT8057S_FW_NAME);
-		goto out;
-	}
-
-	mutex_lock(&ts->state_lock);
-	ts->fw = fw;
-	ft8057s_start_locked(ts);
-	mutex_unlock(&ts->state_lock);
-
-out:
-	complete_all(&ts->fw_done);
 }
 
 static int ft8057s_probe(struct spi_device *spi)
@@ -558,6 +600,7 @@ static int ft8057s_probe(struct spi_device *spi)
 	mutex_init(&ts->bus_lock);
 	mutex_init(&ts->state_lock);
 	init_completion(&ts->fw_done);
+	INIT_DELAYED_WORK(&ts->fw_work, ft8057s_fw_work_fn);
 	spi_set_drvdata(spi, ts);
 
 	ts->reset_gpio = devm_gpiod_get(dev, "reset", GPIOD_OUT_LOW);
