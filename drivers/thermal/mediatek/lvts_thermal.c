@@ -134,6 +134,7 @@ struct lvts_data {
 	int temp_offset;
 	int gt_calib_bit_offset;
 	unsigned int def_calibration;
+	bool cal_16bit;
 };
 
 struct lvts_sensor {
@@ -711,6 +712,7 @@ static int lvts_calibration_init(struct device *dev, struct lvts_ctrl *lvts_ctrl
 					u8 *efuse_calibration,
 					size_t calib_len)
 {
+	bool cal_16bit = lvts_ctrl->lvts_data->cal_16bit;
 	int i;
 	u32 gt;
 
@@ -723,14 +725,16 @@ static int lvts_calibration_init(struct device *dev, struct lvts_ctrl *lvts_ctrl
 
 		if (sensor->cal_offsets[0] >= calib_len ||
 		    sensor->cal_offsets[1] >= calib_len ||
-		    sensor->cal_offsets[2] >= calib_len)
+		    (!cal_16bit && sensor->cal_offsets[2] >= calib_len))
 			return -EINVAL;
 
 		if (gt) {
 			lvts_ctrl->calibration[i] =
 				(efuse_calibration[sensor->cal_offsets[0]] << 0) +
-				(efuse_calibration[sensor->cal_offsets[1]] << 8) +
-				(efuse_calibration[sensor->cal_offsets[2]] << 16);
+				(efuse_calibration[sensor->cal_offsets[1]] << 8);
+			if (!cal_16bit)
+				lvts_ctrl->calibration[i] +=
+					(efuse_calibration[sensor->cal_offsets[2]] << 16);
 		} else if (lvts_ctrl->lvts_data->def_calibration) {
 			lvts_ctrl->calibration[i] = lvts_ctrl->lvts_data->def_calibration;
 		} else {
@@ -1373,6 +1377,51 @@ static void lvts_remove(struct platform_device *pdev)
 		lvts_ctrl_set_enable(&lvts_td->lvts_ctrl[i], false);
 }
 
+static const struct lvts_ctrl_data mt6789_lvts_data_ctrl[] = {
+	{
+		.lvts_sensor = {
+			{ .dt_id = MT6789_LITTLE_CPU0,
+			  .cal_offsets = { 0x04, 0x05 } },
+			{ .dt_id = MT6789_LITTLE_CPU1,
+			  .cal_offsets = { 0x06, 0x07 } },
+			{ .dt_id = MT6789_LITTLE_CPU2,
+			  .cal_offsets = { 0x08, 0x09 } },
+			{ .dt_id = MT6789_LITTLE_CPU3,
+			  .cal_offsets = { 0x0a, 0x0b } }
+		},
+		VALID_SENSOR_MAP(1, 1, 1, 1),
+		.offset = 0x0,
+	},
+	{
+		.lvts_sensor = {
+			{ .dt_id = MT6789_BIG_CPU0,
+			  .cal_offsets = { 0x0c, 0x0d } },
+			{ .dt_id = MT6789_BIG_CPU1,
+			  .cal_offsets = { 0x0e, 0x0f } },
+			{ .dt_id = MT6789_BIG_CPU2,
+			  .cal_offsets = { 0x10, 0x11 } },
+			{ .dt_id = MT6789_BIG_CPU3,
+			  .cal_offsets = { 0x12, 0x13 } }
+		},
+		VALID_SENSOR_MAP(1, 1, 1, 1),
+		.offset = 0x100,
+	},
+	{
+		.lvts_sensor = {
+			{ .dt_id = MT6789_GPU0,
+			  .cal_offsets = { 0x14, 0x15 } },
+			{ .dt_id = MT6789_GPU1,
+			  .cal_offsets = { 0x16, 0x17 } },
+			{ .dt_id = MT6789_SOC0,
+			  .cal_offsets = { 0x18, 0x19 } },
+			{ .dt_id = MT6789_SOC1,
+			  .cal_offsets = { 0x1a, 0x1b } }
+		},
+		VALID_SENSOR_MAP(1, 1, 1, 1),
+		.offset = 0x200,
+	}
+};
+
 static const struct lvts_ctrl_data mt7988_lvts_ap_data_ctrl[] = {
 	{
 		.lvts_sensor = {
@@ -1443,6 +1492,7 @@ static int lvts_resume(struct device *dev)
 }
 
 static const u32 default_conn_cmds[] = { 0xC103FFFF, 0xC502FF55 };
+static const u32 mt6789_conn_cmds[] = { 0xC103FFFF, 0xC502FC00 };
 static const u32 mt7988_conn_cmds[] = { 0xC103FFFF, 0xC502FC55 };
 
 /*
@@ -1453,6 +1503,11 @@ static const u32 default_init_cmds[] = {
 	0xC10307A6, 0xC10306B8, 0xC1030500, 0xC1030420, 0xC1030300,
 	0xC1030030, 0xC10300F6, 0xC1030050, 0xC1030060, 0xC10300AC,
 	0xC10300FC, 0xC103009D, 0xC10300F1, 0xC10300E1
+};
+
+static const u32 mt6789_init_cmds[] = {
+	0xC1030300, 0xC1030420, 0xC1030500, 0xC10307A6, 0xC1030CFC,
+	0xC1030A8C, 0xC103098D, 0xC10308F1, 0xC1030E01, 0xC10306B8
 };
 
 static const u32 mt7988_init_cmds[] = {
@@ -1753,6 +1808,20 @@ static const struct lvts_ctrl_data mt8195_lvts_ap_data_ctrl[] = {
 	}
 };
 
+static const struct lvts_data mt6789_lvts_data = {
+	.lvts_ctrl	= mt6789_lvts_data_ctrl,
+	.conn_cmd	= mt6789_conn_cmds,
+	.init_cmd	= mt6789_init_cmds,
+	.num_lvts_ctrl	= ARRAY_SIZE(mt6789_lvts_data_ctrl),
+	.num_conn_cmd	= ARRAY_SIZE(mt6789_conn_cmds),
+	.num_init_cmd	= ARRAY_SIZE(mt6789_init_cmds),
+	.temp_factor	= LVTS_COEFF_A_MT8195,
+	.temp_offset	= LVTS_COEFF_B_MT8195,
+	.gt_calib_bit_offset = 24,
+	.def_calibration = 35000,
+	.cal_16bit	= true,
+};
+
 static const struct lvts_data mt7988_lvts_ap_data = {
 	.lvts_ctrl	= mt7988_lvts_ap_data_ctrl,
 	.conn_cmd	= mt7988_conn_cmds,
@@ -1857,6 +1926,7 @@ static const struct lvts_data mt8195_lvts_ap_data = {
 };
 
 static const struct of_device_id lvts_of_match[] = {
+	{ .compatible = "mediatek,mt6789-lvts", .data = &mt6789_lvts_data },
 	{ .compatible = "mediatek,mt7988-lvts-ap", .data = &mt7988_lvts_ap_data },
 	{ .compatible = "mediatek,mt8186-lvts", .data = &mt8186_lvts_data },
 	{ .compatible = "mediatek,mt8188-lvts-mcu", .data = &mt8188_lvts_mcu_data },
