@@ -302,6 +302,16 @@ static int rt1711h_sw_reset(struct rt1711h_chip *chip)
 	return 0;
 }
 
+static const struct rt1711h_chip_info rt1711h = {
+	.did = RT1711H_DID,
+};
+
+static const struct rt1711h_chip_info rt1715 = {
+	.rxdz_sel = RT1711H_BMCIO_RXDZSEL,
+	.did = RT1715_DID,
+	.enable_pd30_extended_message = true,
+};
+
 static int rt1711h_check_revision(struct i2c_client *i2c, struct rt1711h_chip *chip)
 {
 	int ret;
@@ -323,10 +333,10 @@ static int rt1711h_check_revision(struct i2c_client *i2c, struct rt1711h_chip *c
 	ret = i2c_smbus_read_word_data(i2c, TCPC_BCD_DEV);
 	if (ret < 0)
 		return ret;
-	if (ret != chip->info->did) {
-		dev_err(&i2c->dev, "did is not correct, 0x%04x\n", ret);
-		return -ENODEV;
-	}
+	if (ret == RT1715_DID && chip->info == &rt1711h)
+		chip->info = &rt1715;
+	else if (ret != chip->info->did)
+		dev_info(&i2c->dev, "unexpected did, 0x%04x\n", ret);
 	dev_dbg(&i2c->dev, "did is 0x%04x\n", ret);
 	return ret;
 }
@@ -409,16 +419,6 @@ static void rt1711h_unregister_tcpci_port(void *tcpci)
 {
 	tcpci_unregister_port(tcpci);
 }
-
-static const struct rt1711h_chip_info rt1711h = {
-	.did = RT1711H_DID,
-};
-
-static const struct rt1711h_chip_info rt1715 = {
-	.rxdz_sel = RT1711H_BMCIO_RXDZSEL,
-	.did = RT1715_DID,
-	.enable_pd30_extended_message = true,
-};
 
 static const struct i2c_device_id rt1711h_id[] = {
 	{ "rt1711h", (kernel_ulong_t)&rt1711h },
