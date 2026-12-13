@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-only
+#include <drm/drm_panel.h>
 #include <linux/delay.h>
 #include <linux/firmware.h>
 #include <linux/gpio/consumer.h>
@@ -52,11 +53,15 @@ struct ft8057s_ts {
 	struct gpio_desc *reset_gpio;
 	struct touchscreen_properties prop;
 	struct mutex bus_lock;
+	struct mutex state_lock;
+	struct drm_panel_follower panel_follower;
 	const struct firmware *fw;
 	u8 *tx_buf;
 	u8 *rx_buf;
 	bool hires;
 	bool irq_enabled;
+	bool is_panel_follower;
+	bool panel_prepared;
 };
 
 static u16 ft8057s_crc_kermit(const u8 *data, size_t len)
@@ -419,11 +424,90 @@ static irqreturn_t ft8057s_irq(int irq, void *dev_id)
 	return IRQ_HANDLED;
 }
 
+static int ft8057s_start_locked(struct ft8057s_ts *ts)
+{
+	int ret;
+
+	if (!ts->fw || !ts->panel_prepared)
+		return 0;
+
+	ret = ft8057s_download_fw(ts, ts->fw->data, ts->fw->size);
+	if (ret) {
+		dev_err(&ts->spi->dev, "firmware download failed: %d\n", ret);
+		return ret;
+	}
+
+	if (!ts->irq_enabled) {
+		ts->irq_enabled = true;
+		enable_irq(ts->spi->irq);
+	}
+
+	return 0;
+}
+
+static void ft8057s_stop_locked(struct ft8057s_ts *ts)
+{
+	int i;
+
+	if (ts->irq_enabled) {
+		disable_irq(ts->spi->irq);
+		ts->irq_enabled = false;
+	}
+
+	for (i = 0; i < FT8057S_MAX_POINTS; i++) {
+		input_mt_slot(ts->input, i);
+		input_mt_report_slot_state(ts->input, MT_TOOL_FINGER, false);
+	}
+	input_mt_sync_frame(ts->input);
+	input_sync(ts->input);
+
+	gpiod_set_value_cansleep(ts->reset_gpio, 1);
+}
+
+static int ft8057s_panel_prepared(struct drm_panel_follower *follower)
+{
+	struct ft8057s_ts *ts = container_of(follower, struct ft8057s_ts,
+					     panel_follower);
+	int ret;
+
+	mutex_lock(&ts->state_lock);
+	ts->panel_prepared = true;
+	ret = ft8057s_start_locked(ts);
+	mutex_unlock(&ts->state_lock);
+
+	return ret;
+}
+
+static int ft8057s_panel_unpreparing(struct drm_panel_follower *follower)
+{
+	struct ft8057s_ts *ts = container_of(follower, struct ft8057s_ts,
+					     panel_follower);
+
+	mutex_lock(&ts->state_lock);
+	ts->panel_prepared = false;
+	ft8057s_stop_locked(ts);
+	mutex_unlock(&ts->state_lock);
+
+	return 0;
+}
+
+static const struct drm_panel_follower_funcs ft8057s_panel_follower_funcs = {
+	.panel_prepared = ft8057s_panel_prepared,
+	.panel_unpreparing = ft8057s_panel_unpreparing,
+};
+
 static void ft8057s_release_fw(void *data)
 {
 	struct ft8057s_ts *ts = data;
 
+	mutex_lock(&ts->state_lock);
+	if (ts->irq_enabled) {
+		disable_irq(ts->spi->irq);
+		ts->irq_enabled = false;
+	}
 	release_firmware(ts->fw);
+	ts->fw = NULL;
+	mutex_unlock(&ts->state_lock);
 }
 
 static void ft8057s_fw_cb(const struct firmware *fw, void *context)
@@ -437,20 +521,16 @@ static void ft8057s_fw_cb(const struct firmware *fw, void *context)
 		return;
 	}
 
-	ts->fw = fw;
-	if (devm_add_action_or_reset(dev, ft8057s_release_fw, ts))
-		return;
-
-	ret = ft8057s_download_fw(ts, fw->data, fw->size);
+	ret = devm_add_action(dev, ft8057s_release_fw, ts);
 	if (ret) {
-		dev_err(dev, "firmware download failed: %d\n", ret);
+		release_firmware(fw);
 		return;
 	}
 
-	if (!ts->irq_enabled) {
-		ts->irq_enabled = true;
-		enable_irq(ts->spi->irq);
-	}
+	mutex_lock(&ts->state_lock);
+	ts->fw = fw;
+	ft8057s_start_locked(ts);
+	mutex_unlock(&ts->state_lock);
 }
 
 static int ft8057s_probe(struct spi_device *spi)
@@ -476,6 +556,7 @@ static int ft8057s_probe(struct spi_device *spi)
 
 	ts->spi = spi;
 	mutex_init(&ts->bus_lock);
+	mutex_init(&ts->state_lock);
 	spi_set_drvdata(spi, ts);
 
 	ts->reset_gpio = devm_gpiod_get(dev, "reset", GPIOD_OUT_LOW);
@@ -511,6 +592,16 @@ static int ft8057s_probe(struct spi_device *spi)
 					dev_name(dev), ts);
 	if (ret)
 		return ret;
+
+	ts->is_panel_follower = drm_is_panel_follower(dev);
+	ts->panel_prepared = !ts->is_panel_follower;
+	if (ts->is_panel_follower) {
+		ts->panel_follower.funcs = &ft8057s_panel_follower_funcs;
+		ret = devm_drm_panel_add_follower(dev, &ts->panel_follower);
+		if (ret)
+			return dev_err_probe(dev, ret,
+					     "failed to add panel follower\n");
+	}
 
 	return request_firmware_nowait(THIS_MODULE, FW_ACTION_UEVENT,
 				       FT8057S_FW_NAME, dev, GFP_KERNEL,
