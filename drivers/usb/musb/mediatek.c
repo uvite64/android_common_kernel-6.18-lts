@@ -232,12 +232,22 @@ static int mtk_musb_set_mode(struct musb *musb, u8 mode)
 		new_role = USB_ROLE_DEVICE;
 		break;
 	case MUSB_OTG:
-		/*
-		 * musb_core asks for OTG once at init, after mtk_musb_init()
-		 * applied the role-switch default mode: keep that role.
-		 */
-		if (glue->role_sw && glue->role != USB_ROLE_NONE)
-			return 0;
+		if (glue->role_sw) {
+			if (glue->role != USB_ROLE_NONE)
+				return 0;
+			if (!musb->is_initialized) {
+				switch (usb_get_role_switch_default_mode(glue->dev)) {
+				case USB_DR_MODE_HOST:
+					mtk_otg_switch_set(glue, USB_ROLE_HOST);
+					return 0;
+				case USB_DR_MODE_PERIPHERAL:
+					mtk_otg_switch_set(glue, USB_ROLE_DEVICE);
+					return 0;
+				default:
+					break;
+				}
+			}
+		}
 		new_mode = PHY_MODE_USB_OTG;
 		new_role = USB_ROLE_NONE;
 		break;
@@ -289,19 +299,6 @@ static int mtk_musb_init(struct musb *musb)
 		goto err_phy_power_on;
 
 	phy_set_mode(glue->phy, glue->phy_mode);
-
-	if (musb->port_mode == MUSB_OTG && glue->role == USB_ROLE_NONE) {
-		switch (usb_get_role_switch_default_mode(glue->dev)) {
-		case USB_DR_MODE_HOST:
-			mtk_otg_switch_set(glue, USB_ROLE_HOST);
-			break;
-		case USB_DR_MODE_PERIPHERAL:
-			mtk_otg_switch_set(glue, USB_ROLE_DEVICE);
-			break;
-		default:
-			break;
-		}
-	}
 
 #if defined(CONFIG_USB_INVENTRA_DMA)
 	musb_writel(musb->mregs, MUSB_HSDMA_INTR,
