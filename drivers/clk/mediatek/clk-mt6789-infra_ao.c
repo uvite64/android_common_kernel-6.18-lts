@@ -249,6 +249,7 @@ static u16 infra_ao_idx_map[] = {
 	[MT6789_INFRA_RST1_UFS_SWRST] = 1 * RST_NR_PER_BANK + 15,
 	[MT6789_INFRA_RST2_UFS_UNIPRO_SWRST] = 2 * RST_NR_PER_BANK + 7,
 	[MT6789_INFRA_RST3_UFS_AES_SWRST] = 3 * RST_NR_PER_BANK + 21,
+	[MT6789_INFRA_RST0_THERM_CTRL_SWRST] = 0 * RST_NR_PER_BANK + 0,
 };
 
 static const struct mtk_clk_rst_desc infra_ao_rst_desc = {
