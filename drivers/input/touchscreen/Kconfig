@@ -805,6 +805,17 @@ config TOUCHSCREEN_EDT_FT5X06
 	  To compile this driver as a module, choose M here: the
 	  module will be called edt-ft5x06.
 
+config TOUCHSCREEN_FOCALTECH_FT8057S
+	tristate "FocalTech FT8057S SPI Touchscreen support"
+	depends on SPI_MASTER
+	select FW_LOADER
+	help
+	  Say Y here to enable support for FocalTech FT8057S no-flash
+	  SPI TDDI touchscreens.
+
+	  To compile this driver as a module, choose M here: the
+	  module will be called focaltech_ft8057s.
+
 config TOUCHSCREEN_RASPBERRYPI_FW
 	tristate "Raspberry Pi's firmware base touch screen support"
 	depends on RASPBERRYPI_FIRMWARE || (RASPBERRYPI_FIRMWARE=n && COMPILE_TEST)
