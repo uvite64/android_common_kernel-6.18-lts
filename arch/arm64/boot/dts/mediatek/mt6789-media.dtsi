@@ -1,0 +1,146 @@
+// SPDX-License-Identifier: (GPL-2.0-only OR BSD-2-Clause)
+/*
+ * Opt in after mt6789.dtsi. Keep this out of the normal handset DT
+ * until the extra domains and IOMMU clients have been tested together.
+ * SCPSYS needs the gate providers before it can sequence the LARBs.
+ */
+&venc_clk { status = "okay"; };
+&cam_clk { status = "okay"; };
+&cam_ra_clk { status = "okay"; };
+&cam_rb_clk { status = "okay"; };
+
+&disp_pd {
+	#address-cells = <1>;
+	#size-cells = <0>;
+	#power-domain-cells = <1>;
+
+	power-domain@9 {
+		reg = <MT6789_POWER_DOMAIN_VENC>;
+		clocks = <&topckgen CLK_TOP_VENC_SEL>, <&venc_clk CLK_VEN1_CKE1_VENC>;
+		clock-names = "venc", "venc-0";
+		mediatek,infracfg = <&infracfg_ao>;
+		#power-domain-cells = <0>;
+	};
+
+	power-domain@c {
+		reg = <MT6789_POWER_DOMAIN_CAM>;
+		clocks = <&topckgen CLK_TOP_CAM_SEL>, <&cam_clk CLK_CAM_M_LARB13>,
+			 <&cam_clk CLK_CAM_M_LARB14>;
+		clock-names = "cam", "cam-0", "cam-1";
+		mediatek,infracfg = <&infracfg_ao>;
+		#address-cells = <1>;
+		#size-cells = <0>;
+		#power-domain-cells = <1>;
+
+		power-domain@d {
+			reg = <MT6789_POWER_DOMAIN_CAM_RAWA>;
+			clocks = <&cam_ra_clk CLK_CAM_RA_LARBX>;
+			clock-names = "cam_rawa-0";
+			#power-domain-cells = <0>;
+		};
+
+		power-domain@e {
+			reg = <MT6789_POWER_DOMAIN_CAM_RAWB>;
+			clocks = <&cam_rb_clk CLK_CAM_RB_LARBX>;
+			clock-names = "cam_rawb-0";
+			#power-domain-cells = <0>;
+		};
+	};
+};
+
+&iommu_mm {
+	mediatek,larbs = <&larb0 &larb1 &larb7 &larb13 &larb14 &larb16 &larb17>;
+};
+
+&soc {
+	larb7: smi@17010000 {
+		compatible = "mediatek,mt6789-smi-larb";
+		reg = <0 0x17010000 0 0x1000>;
+		clocks = <&venc_clk CLK_VEN1_CKE0_LARB>, <&venc_clk CLK_VEN1_CKE2_JPGENC>;
+		clock-names = "apb", "smi";
+		mediatek,larb-id = <7>;
+		mediatek,smi = <&smi_common>;
+		power-domains = <&spm MT6789_POWER_DOMAIN_VENC>;
+	};
+
+	/* Stock uses a VCU service. No verified SCP/VPU backend yet. */
+	venc: video-encoder@17020000 {
+		compatible = "mediatek,mt6789-vcodec-enc";
+		reg = <0 0x17020000 0 0x2000>, <0 0x17820000 0 0x20000>;
+		reg-names = "VENC_SYS", "VENC_C1_SYS";
+		interrupts = <GIC_SPI 342 IRQ_TYPE_LEVEL_HIGH>;
+		clocks = <&venc_clk CLK_VEN1_CKE1_VENC>;
+		clock-names = "venc_sel";
+		power-domains = <&spm MT6789_POWER_DOMAIN_VENC>;
+		iommus = <&iommu_mm MTK_M4U_ID(7, 0)>,
+			 <&iommu_mm MTK_M4U_ID(7, 1)>,
+			 <&iommu_mm MTK_M4U_ID(7, 2)>,
+			 <&iommu_mm MTK_M4U_ID(7, 3)>,
+			 <&iommu_mm MTK_M4U_ID(7, 4)>,
+			 <&iommu_mm MTK_M4U_ID(7, 5)>,
+			 <&iommu_mm MTK_M4U_ID(7, 6)>,
+			 <&iommu_mm MTK_M4U_ID(7, 7)>,
+			 <&iommu_mm MTK_M4U_ID(7, 8)>;
+		status = "disabled";
+	};
+
+	larb13: smi@1a001000 {
+		compatible = "mediatek,mt6789-smi-larb";
+		reg = <0 0x1a001000 0 0x1000>;
+		clocks = <&cam_clk CLK_CAM_M_LARB13>, <&cam_clk CLK_CAM_M_LARB13>;
+		clock-names = "apb", "smi";
+		mediatek,larb-id = <13>;
+		mediatek,smi = <&cam_sub0>;
+		power-domains = <&spm MT6789_POWER_DOMAIN_CAM>;
+	};
+
+	larb14: smi@1a002000 {
+		compatible = "mediatek,mt6789-smi-larb";
+		reg = <0 0x1a002000 0 0x1000>;
+		clocks = <&cam_clk CLK_CAM_M_LARB14>, <&cam_clk CLK_CAM_M_LARB14>;
+		clock-names = "apb", "smi";
+		mediatek,larb-id = <14>;
+		mediatek,smi = <&cam_sub1>;
+		power-domains = <&spm MT6789_POWER_DOMAIN_CAM>;
+	};
+
+	cam_sub1: smi@1a00c000 {
+		compatible = "mediatek,mt6789-smi-sub-common";
+		reg = <0 0x1a00c000 0 0x1000>;
+		clocks = <&cam_clk CLK_CAM_M_LARB14>, <&cam_clk CLK_CAM_M_CAM>,
+			 <&cam_clk CLK_CAM_M_LARB14>, <&cam_clk CLK_CAM_M_CAM>;
+		clock-names = "apb", "smi", "gals0", "gals1";
+		mediatek,smi = <&smi_common>;
+		power-domains = <&spm MT6789_POWER_DOMAIN_CAM>;
+	};
+
+	cam_sub0: smi@1a00d000 {
+		compatible = "mediatek,mt6789-smi-sub-common";
+		reg = <0 0x1a00d000 0 0x1000>;
+		clocks = <&cam_clk CLK_CAM_M_LARB13>, <&cam_clk CLK_CAM_M_CAM>,
+			 <&cam_clk CLK_CAM_M_LARB13>, <&cam_clk CLK_CAM_M_CAM>;
+		clock-names = "apb", "smi", "gals0", "gals1";
+		mediatek,smi = <&smi_common>;
+		power-domains = <&spm MT6789_POWER_DOMAIN_CAM>;
+	};
+
+	larb16: smi@1a00f000 {
+		compatible = "mediatek,mt6789-smi-larb";
+		reg = <0 0x1a00f000 0 0x1000>;
+		clocks = <&cam_ra_clk CLK_CAM_RA_LARBX>, <&cam_ra_clk CLK_CAM_RA_CAM>;
+		clock-names = "apb", "smi";
+		mediatek,larb-id = <16>;
+		mediatek,smi = <&cam_sub1>;
+		power-domains = <&spm MT6789_POWER_DOMAIN_CAM_RAWA>;
+	};
+
+	larb17: smi@1a010000 {
+		compatible = "mediatek,mt6789-smi-larb";
+		reg = <0 0x1a010000 0 0x1000>;
+		clocks = <&cam_rb_clk CLK_CAM_RB_LARBX>, <&cam_rb_clk CLK_CAM_RB_CAM>;
+		clock-names = "apb", "smi";
+		mediatek,larb-id = <17>;
+		mediatek,smi = <&cam_sub0>;
+		power-domains = <&spm MT6789_POWER_DOMAIN_CAM_RAWB>;
+	};
+};
