@@ -232,6 +232,12 @@ static int mtk_musb_set_mode(struct musb *musb, u8 mode)
 		new_role = USB_ROLE_DEVICE;
 		break;
 	case MUSB_OTG:
+		/*
+		 * musb_core asks for OTG once at init, after mtk_musb_init()
+		 * applied the role-switch default mode: keep that role.
+		 */
+		if (glue->role_sw && glue->role != USB_ROLE_NONE)
+			return 0;
 		new_mode = PHY_MODE_USB_OTG;
 		new_role = USB_ROLE_NONE;
 		break;
