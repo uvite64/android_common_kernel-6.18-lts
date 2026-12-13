@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-only
 #include <drm/drm_panel.h>
+#include <linux/completion.h>
 #include <linux/delay.h>
 #include <linux/firmware.h>
 #include <linux/gpio/consumer.h>
@@ -54,6 +55,7 @@ struct ft8057s_ts {
 	struct touchscreen_properties prop;
 	struct mutex bus_lock;
 	struct mutex state_lock;
+	struct completion fw_done;
 	struct drm_panel_follower panel_follower;
 	const struct firmware *fw;
 	u8 *tx_buf;
@@ -500,6 +502,8 @@ static void ft8057s_release_fw(void *data)
 {
 	struct ft8057s_ts *ts = data;
 
+	wait_for_completion(&ts->fw_done);
+
 	mutex_lock(&ts->state_lock);
 	if (ts->irq_enabled) {
 		disable_irq(ts->spi->irq);
@@ -514,23 +518,19 @@ static void ft8057s_fw_cb(const struct firmware *fw, void *context)
 {
 	struct ft8057s_ts *ts = context;
 	struct device *dev = &ts->spi->dev;
-	int ret;
 
 	if (!fw) {
 		dev_err(dev, "failed to load %s\n", FT8057S_FW_NAME);
-		return;
-	}
-
-	ret = devm_add_action(dev, ft8057s_release_fw, ts);
-	if (ret) {
-		release_firmware(fw);
-		return;
+		goto out;
 	}
 
 	mutex_lock(&ts->state_lock);
 	ts->fw = fw;
 	ft8057s_start_locked(ts);
 	mutex_unlock(&ts->state_lock);
+
+out:
+	complete_all(&ts->fw_done);
 }
 
 static int ft8057s_probe(struct spi_device *spi)
@@ -557,6 +557,7 @@ static int ft8057s_probe(struct spi_device *spi)
 	ts->spi = spi;
 	mutex_init(&ts->bus_lock);
 	mutex_init(&ts->state_lock);
+	init_completion(&ts->fw_done);
 	spi_set_drvdata(spi, ts);
 
 	ts->reset_gpio = devm_gpiod_get(dev, "reset", GPIOD_OUT_LOW);
@@ -603,9 +604,13 @@ static int ft8057s_probe(struct spi_device *spi)
 					     "failed to add panel follower\n");
 	}
 
-	return request_firmware_nowait(THIS_MODULE, FW_ACTION_UEVENT,
-				       FT8057S_FW_NAME, dev, GFP_KERNEL,
-				       ts, ft8057s_fw_cb);
+	ret = request_firmware_nowait(THIS_MODULE, FW_ACTION_UEVENT,
+				      FT8057S_FW_NAME, dev, GFP_KERNEL,
+				      ts, ft8057s_fw_cb);
+	if (ret)
+		return ret;
+
+	return devm_add_action_or_reset(dev, ft8057s_release_fw, ts);
 }
 
 static const struct of_device_id ft8057s_of_match[] = {
