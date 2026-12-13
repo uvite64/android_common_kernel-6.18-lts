@@ -672,6 +672,18 @@ config CHARGER_MP2629
 	  Battery charger. This driver provides Battery charger power management
 	  functions on the systems.
 
+config BATTERY_MT6358
+	tristate "MediaTek MT6358/MT6366 PMIC Fuel Gauge"
+	depends on MFD_MT6397 || COMPILE_TEST
+	depends on IIO
+	depends on OF
+	help
+	  Say Y here to enable support for the battery fuel gauge in MediaTek
+	  MT6358 and MT6366 PMICs.
+
+	  This driver can also be built as a module. If so, the module will be
+	  called mt6358_gauge.
+
 config CHARGER_MT6360
 	tristate "Mediatek MT6360 Charger Driver"
 	depends on MFD_MT6360
