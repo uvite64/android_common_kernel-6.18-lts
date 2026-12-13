@@ -303,6 +303,35 @@ config COMMON_CLK_MT6779_AUDSYS
 	help
 	  This driver supports Mediatek MT6779 audsys clocks.
 
+config COMMON_CLK_MT6789
+	tristate "Clock driver for MediaTek MT6789"
+	depends on (ARCH_MEDIATEK && ARM64) || COMPILE_TEST
+	select COMMON_CLK_MEDIATEK
+	default ARCH_MEDIATEK && ARM64
+	help
+	  This driver supports MediaTek MT6789 basic clocks.
+
+config COMMON_CLK_MT6789_IMP_IIC_WRAP
+	tristate "Clock driver for MediaTek MT6789 imp_iic_wrap"
+	depends on COMMON_CLK_MT6789
+	default COMMON_CLK_MT6789
+	help
+	  This driver supports MediaTek MT6789 imp_iic_wrap clocks.
+
+config COMMON_CLK_MT6789_MFGCFG
+	tristate "Clock driver for MediaTek MT6789 mfgcfg"
+	depends on COMMON_CLK_MT6789
+	default COMMON_CLK_MT6789
+	help
+	  This driver supports MediaTek MT6789 mfgcfg clocks.
+
+config COMMON_CLK_MT6789_MMSYS
+	tristate "Clock driver for MediaTek MT6789 mmsys"
+	depends on COMMON_CLK_MT6789
+	default COMMON_CLK_MT6789
+	help
+	  This driver supports MediaTek MT6789 mmsys clocks.
+
 config COMMON_CLK_MT6795
 	tristate "Clock driver for MediaTek MT6795"
 	depends on ARCH_MEDIATEK || COMPILE_TEST
