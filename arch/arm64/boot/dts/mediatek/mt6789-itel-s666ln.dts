@@ -1,0 +1,445 @@
+// SPDX-License-Identifier: (GPL-2.0 OR MIT)
+/* itel RS4 (S666LN), from the stock vendor_boot DTB. */
+
+/dts-v1/;
+#include "mt6789-transsion.dtsi"
+#include <dt-bindings/usb/pd.h>
+
+/ {
+	model = "itel RS4";
+	compatible = "itel,s666ln", "mediatek,mt6789";
+
+	battery: battery {
+		compatible = "simple-battery";
+		constant-charge-voltage-max-microvolt = <4496000>;
+		constant-charge-current-max-microamp = <2040000>;
+		precharge-current-microamp = <450000>;
+		charge-term-current-microamp = <210000>;
+		/*
+		 * From the stock 25 C profile (battery0_profile_t1), cut at the
+		 * OCV a full charge at the stock 4.496 V CV ends on: 4.481 V,
+		 * the CV less 210 mA termination through 70 mOhm. The cell holds
+		 * 4941 mAh down to 3.4 V, 4926 mAh of it below that point.
+		 */
+		charge-full-design-microamp-hours = <4926000>;
+		factory-internal-resistance-micro-ohms = <70000>;
+		ocv-capacity-celsius = <25>;
+		ocv-capacity-table-0 = <4481000 100>, <4420000 95>, <4373000 90>,
+				       <4320000 85>, <4261000 80>, <4199000 75>,
+				       <4140000 70>, <4085000 65>, <4033000 60>,
+				       <3985000 55>, <3919000 50>, <3882000 45>,
+				       <3854000 40>, <3831000 35>, <3812000 30>,
+				       <3794000 25>, <3768000 20>, <3747000 15>,
+				       <3716000 10>, <3623000 5>, <3402000 0>;
+	};
+
+	/* 10k NTC to ground, 24k pull up to 2.8 V, as in the stock gauge */
+	battery_ntc: thermistor-battery {
+		compatible = "murata,ncp15xh103";
+		io-channels = <&pmic_adc MT6358_AUXADC_BAT_TEMP>;
+		pullup-uv = <2800000>;
+		pullup-ohm = <24000>;
+		pulldown-ohm = <0>;
+		#thermal-sensor-cells = <0>;
+	};
+
+	chosen {
+		/* LK handoff framebuffer */
+		framebuffer@ff1a4000 {
+			compatible = "simple-framebuffer";
+			reg = <0x0 0xff1a4000 0x0 ((720 + 16) * 1612 * 4)>;
+			width = <720>;
+			height = <1612>;
+			stride = <((720 + 16) * 4)>;
+			format = "a8r8g8b8";
+			memory-region = <&lk_fb>;
+		};
+	};
+
+	/* U-Boot clamps gd->ram_size to 2G */
+	memory@40000000 {
+		device_type = "memory";
+		reg = <0x0 0x40000000 0x0 0x80000000>;
+	};
+
+	reserved-memory {
+		/*
+		 * LK's splash framebuffer: inside RAM now that U-Boot passes
+		 * LK's full 8 GB, and scanned out until mediatek-drm takes over.
+		 */
+		lk_fb: framebuffer@ff1a4000 {
+			reg = <0x0 0xff1a4000 0x0 0x487000>;
+			no-map;
+		};
+
+		md_nc_smem: ap_md_nc_smem@8e000000 {
+			reg = <0x0 0x8e000000 0x0 0xe10000>;
+			no-map;
+		};
+
+		scp_share_mem: scp_share@8f000000 {
+			reg = <0x0 0x8f000000 0x0 0x7a0000>;
+			no-map;
+		};
+
+		sspm_ap_shared@9f560000 {
+			reg = <0x0 0x9f560000 0x0 0x110000>;
+			no-map;
+		};
+
+		debug_met@9f670000 {
+			reg = <0x0 0x9f670000 0x0 0x800000>;
+			no-map;
+		};
+
+		ccci_tag_mem: ccci_tag@bf7f0000 {
+			reg = <0x0 0xbf7f0000 0x0 0x10000>;
+			no-map;
+		};
+
+		scp_reserved@bf800000 {
+			reg = <0x0 0xbf800000 0x0 0x600000>;
+			no-map;
+		};
+
+		md_mem0: md-mem@de000000 {
+			reg = <0x0 0xde000000 0x0 0x14d0000>;
+			no-map;
+		};
+
+		md_mem1: md-mem@dfc00000 {
+			reg = <0x0 0xdfc00000 0x0 0x430000>;
+			no-map;
+		};
+
+		md_mem2: md-mem@e0800000 {
+			reg = <0x0 0xe0800000 0x0 0x2e50000>;
+			no-map;
+		};
+
+		md_mem3: md-mem@e5200000 {
+			reg = <0x0 0xe5200000 0x0 0xe00000>;
+			no-map;
+		};
+	};
+
+	sound {
+		compatible = "mediatek,mt6789-mt6366-sound";
+		model = "mt6789-mt6366";
+		mediatek,platform = <&afe>;
+		mediatek,accdet = <&mt6366_accdet>;
+		aux-devs = <&speaker_amp>;
+		pin-switches = "Speaker";
+		pinctrl-names = "aud_clk_mosi_off", "aud_clk_mosi_on",
+				"aud_clk_miso_off", "aud_clk_miso_on",
+				"aud_dat_miso_off", "aud_dat_miso_on",
+				"aud_dat_mosi_off", "aud_dat_mosi_on",
+				"aud_gpio_i2s0_off", "aud_gpio_i2s0_on",
+				"aud_gpio_i2s3_off", "aud_gpio_i2s3_on";
+		pinctrl-0 = <&aud_clk_mosi_off>;
+		pinctrl-1 = <&aud_clk_mosi_on>;
+		pinctrl-2 = <&aud_clk_miso_off>;
+		pinctrl-3 = <&aud_clk_miso_on>;
+		pinctrl-4 = <&aud_dat_miso_off>;
+		pinctrl-5 = <&aud_dat_miso_on>;
+		pinctrl-6 = <&aud_dat_mosi_off>;
+		pinctrl-7 = <&aud_dat_mosi_on>;
+		pinctrl-8 = <&aud_gpio_i2s0_off>;
+		pinctrl-9 = <&aud_gpio_i2s0_on>;
+		pinctrl-10 = <&aud_gpio_i2s3_off>;
+		pinctrl-11 = <&aud_gpio_i2s3_on>;
+		/* LoudSPK uses the PMIC HP buffers, not the standalone LOL path. */
+		audio-routing = "Ext Spk IN", "Headphone L Ext Spk Amp",
+				"Ext Spk IN", "Headphone R Ext Spk Amp",
+				"Speaker", "Ext Spk OUT",
+				"Headphone", "Headphone L",
+				"Headphone", "Headphone R",
+				"Earpiece", "Receiver",
+				"AIN0", "Main Mic",
+				"AIN1", "Headset Mic",
+				"AIN2", "Sub Mic";
+	};
+
+	thermal-zones {
+		battery-thermal {
+			polling-delay = <10000>;
+			polling-delay-passive = <0>;
+			thermal-sensors = <&battery_ntc>;
+
+			trips {
+				battery-hot {
+					temperature = <55000>;
+					hysteresis = <2000>;
+					type = "hot";
+				};
+
+				battery-crit {
+					temperature = <68000>;
+					hysteresis = <0>;
+					type = "critical";
+				};
+			};
+		};
+	};
+};
+
+&afe {
+	status = "okay";
+};
+
+&ccif0 {
+	status = "okay";
+};
+
+&ccif2 {
+	status = "okay";
+};
+
+&dpmaif {
+	status = "okay";
+};
+
+&dsi0 {
+	#address-cells = <1>;
+	#size-cells = <0>;
+	status = "okay";
+
+	display_panel: panel@0 {
+		compatible = "itel,s666ln-panel-ft8057s";
+		reg = <0>;
+		reset-gpios = <&pio 85 GPIO_ACTIVE_LOW>;
+		vsp-supply = <&lcd_bias_pos>;
+		vsn-supply = <&lcd_bias_neg>;
+
+		port {
+			panel_in: endpoint {
+				remote-endpoint = <&dsi0_out>;
+			};
+		};
+	};
+};
+
+&dsi0_out {
+	remote-endpoint = <&panel_in>;
+};
+
+&i2c0 {
+	pinctrl-names = "default";
+	pinctrl-0 = <&i2c0_pins>;
+	status = "okay";
+
+	/* Stock: awinic_haptic@58, run by the aw862xx driver */
+	vibrator@58 {
+		compatible = "awinic,aw86224";
+		reg = <0x58>;
+		interrupts-extended = <&pio 8 IRQ_TYPE_EDGE_FALLING>;
+		reset-gpios = <&pio 155 GPIO_ACTIVE_LOW>;
+	};
+};
+
+&i2c4 {
+	pinctrl-names = "default";
+	pinctrl-0 = <&i2c4_pins>;
+	status = "okay";
+
+	/* Main speaker; fs15xx_pa@34 in the stock dtbo */
+	speaker_amp: audio-amplifier@34 {
+		compatible = "foursemi,fs1599";
+		reg = <0x34>;
+		/* tran_audio extamp_gpio, extamp_mode = 2 in the stock DT */
+		enable-gpios = <&pio 151 GPIO_ACTIVE_HIGH>;
+		foursemi,mode-pulses = <2>;
+		sound-name-prefix = "Ext Spk";
+	};
+};
+
+&i2c5 {
+	pinctrl-names = "default";
+	pinctrl-0 = <&i2c5_pins>;
+	clock-frequency = <400000>;
+	status = "okay";
+
+	/* OCP2131, register compatible with TPS65132 */
+	regulator@3e {
+		compatible = "ti,tps65132";
+		reg = <0x3e>;
+
+		lcd_bias_pos: outp {
+			regulator-name = "lcd-bias-pos";
+			regulator-min-microvolt = <6000000>;
+			regulator-max-microvolt = <6000000>;
+			regulator-boot-on;
+			enable-gpios = <&pio 55 GPIO_ACTIVE_HIGH>;
+		};
+
+		lcd_bias_neg: outn {
+			regulator-name = "lcd-bias-neg";
+			regulator-min-microvolt = <6000000>;
+			regulator-max-microvolt = <6000000>;
+			regulator-boot-on;
+			enable-gpios = <&pio 54 GPIO_ACTIVE_HIGH>;
+		};
+	};
+
+	typec@4e {
+		compatible = "richtek,rt1711h";
+		reg = <0x4e>;
+		interrupts-extended = <&pio 69 IRQ_TYPE_LEVEL_LOW>;
+		pinctrl-names = "default";
+		pinctrl-0 = <&typec_irq_pins>;
+		vbus-supply = <&otg_vbus>;
+		wakeup-source;
+
+		connector {
+			compatible = "usb-c-connector";
+			label = "USB-C";
+			data-role = "dual";
+			power-role = "dual";
+			try-power-role = "sink";
+			source-pdos = <PDO_FIXED(5000, 500, PDO_FIXED_USB_COMM)>;
+			/* 5 V only: the charger OVP is left at its 6.5 V reset value */
+			sink-pdos = <PDO_FIXED(5000, 2000, PDO_FIXED_USB_COMM)>;
+			op-sink-microwatt = <10000000>;
+
+			port {
+				typec_ep: endpoint {
+					remote-endpoint = <&usb0_ep>;
+				};
+			};
+		};
+	};
+};
+
+&i2c6 {
+	pinctrl-names = "default";
+	pinctrl-0 = <&i2c6_pins>;
+	status = "okay";
+
+	charger: charger@6b {
+		compatible = "southchip,sc8950";
+		reg = <0x6b>;
+		interrupts-extended = <&pio 4 IRQ_TYPE_EDGE_FALLING>;
+		pinctrl-names = "default";
+		pinctrl-0 = <&charger_irq_pins>;
+		monitored-battery = <&battery>;
+		/* Values the stock sc8950 driver programs */
+		ti,battery-regulation-voltage = <4496000>;
+		ti,charge-current = <2040000>;
+		ti,termination-current = <210000>;
+		ti,precharge-current = <450000>;
+		ti,minimum-sys-voltage = <3500000>;
+		ti,boost-voltage = <5200000>;
+		/* Code 2: 1.2 A on the SC8950 */
+		ti,boost-max-current = <1100000>;
+
+		otg_vbus: usb-otg-vbus {
+			regulator-name = "usb-otg-vbus";
+		};
+	};
+};
+
+&kpd {
+	keypad,num-rows = <1>;
+	keypad,num-columns = <1>;
+	linux,keymap = <MATRIX_KEY(0, 0, KEY_VOLUMEDOWN)>;
+	status = "okay";
+};
+
+&mipi_tx0 {
+	status = "okay";
+};
+
+&modem {
+	memory-region = <&md_nc_smem>, <&md_c_smem>, <&ccci_tag_mem>,
+			<&md_mem0>, <&md_mem1>, <&md_mem2>, <&md_mem3>;
+	memory-region-names = "nc-smem", "c-smem", "ccci-tag",
+			      "md-mem0", "md-mem1", "md-mem2", "md-mem3";
+	vmodem-supply = <&mt6366_vmodem_reg>;
+	vsram-supply = <&mt6366_vsram_core_reg>;
+	mediatek,md-gpio-names = "GPIO_SIM1_HOT_PLUG",
+				 "GPIO_SIM1_SCLK", "GPIO_SIM1_SRST",
+				 "GPIO_SIM1_SIO", "GPIO_SIM2_SCLK",
+				 "GPIO_SIM2_SRST", "GPIO_SIM2_SIO";
+	mediatek,md-gpio-pins = <23 77 78 79 80 81 82>;
+	mediatek,sim-eint-names = "MD1_SIM1_HOT_PLUG_EINT";
+	mediatek,sim-eints = <0 10000 0 0 0 0 1>;
+	status = "okay";
+};
+
+&pmic {
+	fuel-gauge {
+		compatible = "mediatek,mt6366-gauge", "mediatek,mt6358-gauge";
+		io-channels = <&pmic_adc MT6358_AUXADC_BATADC>;
+		io-channel-names = "vbat";
+		monitored-battery = <&battery>;
+		power-supplies = <&charger>;
+		/* R_FG_VALUE = <5> in the stock mtk_gauge node */
+		shunt-resistor-micro-ohms = <5000>;
+	};
+};
+
+&pio {
+	charger_irq_pins: charger-irq-pins {
+		pins-irq {
+			pinmux = <PINMUX_GPIO4__FUNC_GPIO4>;
+			input-enable;
+			bias-pull-up;
+		};
+	};
+
+	typec_irq_pins: typec-irq-pins {
+		pins-irq {
+			pinmux = <PINMUX_GPIO69__FUNC_GPIO69>;
+			input-enable;
+			bias-pull-up;
+		};
+	};
+};
+
+/*
+ * The sensors hang off the SCP buses. AP i2c1 and spi2, which share their
+ * pins, stay disabled, so the pins keep the SCP function the preloader set.
+ */
+&scp_sensorhub {
+	memory-region = <&scp_share_mem>;
+	status = "okay";
+};
+
+&spi0 {
+	pinctrl-names = "default";
+	pinctrl-0 = <&spi0_pins>;
+	status = "okay";
+
+	touchscreen@0 {
+		compatible = "focaltech,ft8057s";
+		reg = <0>;
+		panel = <&display_panel>;
+		spi-max-frequency = <8000000>;
+		/*
+		 * Stock touch_ctrdata asks spi-mt65xx for 95 ticks of CS setup
+		 * (~500 ns at 192 MHz) and one SCK period of hold and idle.
+		 * Without these the controller keeps its reset timings.
+		 */
+		spi-cs-setup-delay-ns = <500>;
+		spi-cs-hold-delay-ns = <125>;
+		spi-cs-inactive-delay-ns = <125>;
+		interrupts-extended = <&pio 9 IRQ_TYPE_EDGE_FALLING>;
+		reset-gpios = <&pio 152 GPIO_ACTIVE_LOW>;
+		touchscreen-size-x = <5760>;
+		touchscreen-size-y = <12896>;
+	};
+};
+
+&u2port0 {
+	mediatek,eye-vrt = <5>;
+	mediatek,eye-term = <5>;
+};
+
+&usb0 {
+	port {
+		usb0_ep: endpoint {
+			remote-endpoint = <&typec_ep>;
+		};
+	};
+};
+
