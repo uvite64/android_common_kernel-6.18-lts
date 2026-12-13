@@ -216,6 +216,16 @@ config NVMEM_MICROCHIP_OTPC
 	  This driver enable the OTP controller available on Microchip SAMA7G5
 	  SoCs. It controls the access to the OTP memory connected to it.
 
+config NVMEM_MT635X_EFUSE
+	tristate "MediaTek MT635x PMIC EFUSE support"
+	depends on MFD_MT6397 || COMPILE_TEST
+	help
+	  This is a driver to access MediaTek MT635x PMIC eFuse data such as
+	  thermal and ADC calibration values.
+
+	  This driver can also be built as a module. If so, the module
+	  will be called nvmem-mt635x-efuse.
+
 config NVMEM_MTK_EFUSE
 	tristate "Mediatek SoCs EFUSE support"
 	depends on ARCH_MEDIATEK || COMPILE_TEST
