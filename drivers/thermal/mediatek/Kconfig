@@ -34,4 +34,11 @@ config MTK_LVTS_THERMAL_DEBUGFS
        help
          Enable this option to debug the internals of the device driver.
 
+config MTK_PMIC_THERMAL
+	tristate "PMIC temperature sensor driver for MediaTek SoCs"
+	depends on IIO && NVMEM
+	help
+	  Enable this option to read temperature from MediaTek PMICs via
+	  PMIC AUXADC channels and eFuse calibration data.
+
 endif
