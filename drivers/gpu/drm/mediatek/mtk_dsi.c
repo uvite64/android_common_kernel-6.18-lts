@@ -11,7 +11,9 @@
 #include <linux/of.h>
 #include <linux/of_platform.h>
 #include <linux/phy/phy.h>
+#include <linux/phy/phy-mtk-mipi-dsi.h>
 #include <linux/platform_device.h>
+#include <linux/pm_runtime.h>
 #include <linux/reset.h>
 #include <linux/units.h>
 
@@ -44,6 +46,7 @@
 #define VM_DONE_INT_FLAG		BIT(3)
 #define EXT_TE_RDY_INT_FLAG		BIT(4)
 #define SLEEPOUT_DONE_INT_FLAG		BIT(6)
+#define SLEEPIN_ULPS_DONE_INT_FLAG	BIT(15)
 #define DSI_BUSY			BIT(31)
 
 #define DSI_CON_CTRL		0x10
@@ -721,7 +724,22 @@ static irqreturn_t mtk_dsi_irq(int irq, void *dev_id)
 static s32 mtk_dsi_switch_to_cmd_mode(struct mtk_dsi *dsi, u8 irq_flag, u32 t)
 {
 	mtk_dsi_irq_data_clear(dsi, irq_flag);
+	writel(~(u32)irq_flag, dsi->regs + DSI_INTSTA);
 	mtk_dsi_set_cmd_mode(dsi);
+
+	if (dsi->driver_data->poll_for_idle) {
+		u32 val;
+
+		udelay(5);
+		if (!readl_poll_timeout(dsi->regs + DSI_INTSTA, val,
+					!(val & DSI_BUSY), 100, t * 1000))
+			return 0;
+
+		drm_warn(dsi->bridge.dev,
+			 "failed to switch cmd mode: intsta=0x%08x\n", val);
+		mtk_dsi_reset_engine(dsi);
+		return -ETIME;
+	}
 
 	if (!mtk_dsi_wait_for_irq_done(dsi, irq_flag, t)) {
 		DRM_ERROR("failed to switch cmd mode\n");
@@ -729,6 +747,48 @@ static s32 mtk_dsi_switch_to_cmd_mode(struct mtk_dsi *dsi, u8 irq_flag, u32 t)
 	} else {
 		return 0;
 	}
+}
+
+static void mtk_dsi_sleepin_ulps(struct mtk_dsi *dsi)
+{
+	u32 val;
+
+	writel(~(u32)SLEEPIN_ULPS_DONE_INT_FLAG, dsi->regs + DSI_INTSTA);
+	mtk_dsi_mask(dsi, DSI_PHY_LCCON, LC_HS_TX_EN, 0);
+	mtk_dsi_mask(dsi, DSI_PHY_LD0CON, LDX_ULPM_AS_L0, LDX_ULPM_AS_L0);
+	mtk_dsi_mask(dsi, DSI_PHY_LD0CON, LD0_ULPM_EN, LD0_ULPM_EN);
+	mtk_dsi_mask(dsi, DSI_PHY_LCCON, LC_ULPM_EN, LC_ULPM_EN);
+
+	if (readl_poll_timeout(dsi->regs + DSI_INTSTA, val,
+			       val & SLEEPIN_ULPS_DONE_INT_FLAG, 100, 50000))
+		drm_warn(dsi->bridge.dev, "DSI ULPS entry timeout: intsta=0x%08x\n",
+			 val);
+
+	writel(~(u32)SLEEPIN_ULPS_DONE_INT_FLAG, dsi->regs + DSI_INTSTA);
+	phy_set_mode_ext(dsi->phy, PHY_MODE_MIPI_DPHY,
+			 MTK_MIPI_DPHY_SUBMODE_LANES_ISOLATE);
+}
+
+static void mtk_dsi_quiesce(struct mtk_dsi *dsi)
+{
+	u32 val;
+
+	if (readl(dsi->regs + DSI_MODE_CTRL) & MODE) {
+		mtk_dsi_set_cmd_mode(dsi);
+		mtk_dsi_stop(dsi);
+		if (readl_poll_timeout(dsi->regs + DSI_INTSTA, val,
+				       !(val & DSI_BUSY), 100, 50000))
+			dev_warn(dsi->host.dev,
+				 "video mode stop timeout: intsta=0x%08x\n", val);
+	} else {
+		mtk_dsi_stop(dsi);
+		mtk_dsi_set_cmd_mode(dsi);
+	}
+
+	mtk_dsi_clk_hs_mode(dsi, 0);
+	mtk_dsi_reset_engine(dsi);
+	writel(0, dsi->regs + DSI_INTEN);
+	writel(0, dsi->regs + DSI_INTSTA);
 }
 
 static int mtk_dsi_poweron(struct mtk_dsi *dsi)
@@ -740,10 +800,16 @@ static int mtk_dsi_poweron(struct mtk_dsi *dsi)
 	if (++dsi->refcount != 1)
 		return 0;
 
+	ret = pm_runtime_resume_and_get(dev);
+	if (ret < 0) {
+		dev_err(dev, "Failed to power on DSI: %d\n", ret);
+		goto err_refcount;
+	}
+
 	ret = mipi_dsi_pixel_format_to_bpp(dsi->format);
 	if (ret < 0) {
 		dev_err(dev, "Unknown MIPI DSI format %d\n", dsi->format);
-		return ret;
+		goto err_pm_put;
 	}
 	bit_per_pixel = ret;
 
@@ -753,10 +819,14 @@ static int mtk_dsi_poweron(struct mtk_dsi *dsi)
 	ret = clk_set_rate(dsi->hs_clk, dsi->data_rate);
 	if (ret < 0) {
 		dev_err(dev, "Failed to set data rate: %d\n", ret);
-		goto err_refcount;
+		goto err_pm_put;
 	}
 
-	phy_power_on(dsi->phy);
+	ret = phy_power_on(dsi->phy);
+	if (ret < 0) {
+		dev_err(dev, "Failed to power on MIPI-DPHY: %d\n", ret);
+		goto err_pm_put;
+	}
 
 	ret = clk_prepare_enable(dsi->engine_clk);
 	if (ret < 0) {
@@ -780,21 +850,11 @@ static int mtk_dsi_poweron(struct mtk_dsi *dsi)
 		       dsi->regs + dsi->driver_data->reg_shadow_dbg_off);
 	}
 
-	if (readl(dsi->regs + DSI_MODE_CTRL) & MODE) {
-		u32 val;
+	if (dsi->driver_data->mt6789_dphy_timing)
+		mtk_dsi_quiesce(dsi);
+	else
+		mtk_dsi_reset_engine(dsi);
 
-		mtk_dsi_set_cmd_mode(dsi);
-		mtk_dsi_stop(dsi);
-		readl_poll_timeout(dsi->regs + DSI_INTSTA, val,
-				   !(val & DSI_BUSY), 100, 50000);
-	} else {
-		mtk_dsi_stop(dsi);
-		mtk_dsi_set_cmd_mode(dsi);
-	}
-	mtk_dsi_clk_hs_mode(dsi, 0);
-	mtk_dsi_reset_engine(dsi);
-	writel(0, dsi->regs + DSI_INTEN);
-	writel(0, dsi->regs + DSI_INTSTA);
 	mtk_dsi_phy_timconfig(dsi);
 
 	mtk_dsi_ps_control(dsi, true);
@@ -807,6 +867,8 @@ err_disable_engine_clk:
 	clk_disable_unprepare(dsi->engine_clk);
 err_phy_power_off:
 	phy_power_off(dsi->phy);
+err_pm_put:
+	pm_runtime_put(dev);
 err_refcount:
 	dsi->refcount--;
 	return ret;
@@ -829,10 +891,16 @@ static void mtk_dsi_poweroff(struct mtk_dsi *dsi)
 	 */
 	mtk_dsi_stop(dsi);
 
-	mtk_dsi_switch_to_cmd_mode(dsi, VM_DONE_INT_FLAG, 500);
+	if (!dsi->driver_data->poll_for_idle ||
+	    (readl(dsi->regs + DSI_MODE_CTRL) & MODE))
+		mtk_dsi_switch_to_cmd_mode(dsi, VM_DONE_INT_FLAG, 500);
 	mtk_dsi_reset_engine(dsi);
-	mtk_dsi_lane0_ulp_mode_enter(dsi);
-	mtk_dsi_clk_ulp_mode_enter(dsi);
+	if (dsi->driver_data->need_sleepout_ulps) {
+		mtk_dsi_sleepin_ulps(dsi);
+	} else {
+		mtk_dsi_lane0_ulp_mode_enter(dsi);
+		mtk_dsi_clk_ulp_mode_enter(dsi);
+	}
 	/* set the lane number as 0 to pull down mipi */
 	writel(0, dsi->regs + DSI_TXRX_CTRL);
 
@@ -842,6 +910,7 @@ static void mtk_dsi_poweroff(struct mtk_dsi *dsi)
 	clk_disable_unprepare(dsi->digital_clk);
 
 	phy_power_off(dsi->phy);
+	pm_runtime_put_sync(dsi->host.dev);
 
 	dsi->lanes_ready = false;
 }
@@ -859,11 +928,15 @@ static void mtk_dsi_lane_ready(struct mtk_dsi *dsi)
 			u32 val;
 			int ret;
 
+			phy_set_mode_ext(dsi->phy, PHY_MODE_MIPI_DPHY,
+					 MTK_MIPI_DPHY_SUBMODE_LPTX_PRE_OE);
 			writel(~(u32)SLEEPOUT_DONE_INT_FLAG, dsi->regs + DSI_INTSTA);
 			mtk_dsi_mask(dsi, DSI_PHY_LD0CON, LDX_ULPM_AS_L0,
 				     LDX_ULPM_AS_L0);
 			mtk_dsi_mask(dsi, DSI_MODE_CTRL, SLEEP_MODE, SLEEP_MODE);
 			mtk_dsi_mask(dsi, DSI_TIME_CON0, 0xffff, wake_up_prd);
+			phy_set_mode_ext(dsi->phy, PHY_MODE_MIPI_DPHY,
+					 MTK_MIPI_DPHY_SUBMODE_LANES_TO_DSI);
 			mtk_dsi_mask(dsi, DSI_START, SLEEPOUT_START, 0);
 			mtk_dsi_mask(dsi, DSI_START, SLEEPOUT_START, SLEEPOUT_START);
 
@@ -1064,9 +1137,6 @@ unsigned int mtk_dsi_encoder_index(struct device *dev)
 
 static void mtk_dsi_stop_bootloader_vdo(struct mtk_dsi *dsi)
 {
-	u32 val;
-	int ret;
-
 	if (!dsi->driver_data->mt6789_dphy_timing)
 		return;
 
@@ -1082,20 +1152,8 @@ static void mtk_dsi_stop_bootloader_vdo(struct mtk_dsi *dsi)
 		writel(BYPASS_SHADOW | READ_WORKING,
 		       dsi->regs + dsi->driver_data->reg_shadow_dbg_off);
 
-	if (readl(dsi->regs + DSI_MODE_CTRL) & MODE) {
-		mtk_dsi_set_cmd_mode(dsi);
-		mtk_dsi_stop(dsi);
-		ret = readl_poll_timeout(dsi->regs + DSI_INTSTA, val,
-					 !(val & DSI_BUSY), 100, 50000);
-		if (ret)
-			dev_warn(dsi->host.dev,
-				 "bootloader DSI stop timeout: intsta=0x%08x\n",
-				 val);
-		mtk_dsi_clk_hs_mode(dsi, 0);
-		mtk_dsi_reset_engine(dsi);
-		writel(0, dsi->regs + DSI_INTEN);
-		writel(0, dsi->regs + DSI_INTSTA);
-	}
+	if (readl(dsi->regs + DSI_MODE_CTRL) & MODE)
+		mtk_dsi_quiesce(dsi);
 
 	clk_disable_unprepare(dsi->digital_clk);
 	clk_disable_unprepare(dsi->engine_clk);
@@ -1419,6 +1477,12 @@ static int mtk_dsi_probe(struct platform_device *pdev)
 	if (ret) {
 		mipi_dsi_host_unregister(&dsi->host);
 		return dev_err_probe(&pdev->dev, ret, "Failed to request DSI irq\n");
+	}
+
+	ret = devm_pm_runtime_enable(dev);
+	if (ret) {
+		mipi_dsi_host_unregister(&dsi->host);
+		return dev_err_probe(dev, ret, "Failed to enable runtime PM\n");
 	}
 
 	dsi->bridge.of_node = dev->of_node;
