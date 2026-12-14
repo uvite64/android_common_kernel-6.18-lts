@@ -248,6 +248,7 @@ struct s666ln_desc {
 	const u8 *bl_prelude;
 	size_t bl_prelude_len;
 	unsigned int sleep_out_ms;
+	unsigned long hs_rate;
 };
 
 static const struct regulator_bulk_data s666ln_supplies[] = {
@@ -439,6 +440,7 @@ static const struct s666ln_desc ft8057s_desc = {
 	.bl_prelude = ft8057s_bl_prelude,
 	.bl_prelude_len = ARRAY_SIZE(ft8057s_bl_prelude),
 	.sleep_out_ms = 90,
+	.hs_rate = 1310000000,
 };
 
 static const struct drm_display_mode td4160_modes[] = {
@@ -456,6 +458,7 @@ static const struct s666ln_desc td4160_desc = {
 	.init_len = ARRAY_SIZE(td4160_init),
 	/* The TD4160 sleep out delay is not traced from the stock module */
 	.sleep_out_ms = 120,
+	.hs_rate = 1126000000,
 };
 
 static int s666ln_probe(struct mipi_dsi_device *dsi)
@@ -489,6 +492,7 @@ static int s666ln_probe(struct mipi_dsi_device *dsi)
 	dsi->lanes = 4;
 	dsi->format = MIPI_DSI_FMT_RGB888;
 	dsi->mode_flags = MIPI_DSI_MODE_VIDEO | MIPI_DSI_MODE_VIDEO_BURST;
+	dsi->hs_rate = ctx->desc->hs_rate;
 
 	ctx->panel.prepare_prev_first = true;
 	ctx->panel.backlight =
