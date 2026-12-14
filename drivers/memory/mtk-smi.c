@@ -749,8 +749,10 @@ static int __maybe_unused mtk_smi_larb_suspend(struct device *dev)
 
 	if (MTK_SMI_CAPS(larb->larb_gen->flags_general, MTK_SMI_FLAG_SLEEP_CTL)) {
 		ret = mtk_smi_larb_sleep_ctrl_enable(larb);
-		if (ret)
-			return ret;
+		if (ret) {
+			mtk_smi_larb_sleep_ctrl_disable(larb);
+			return -EBUSY;
+		}
 	}
 
 	clk_bulk_disable_unprepare(larb->smi.clk_num, larb->smi.clks);
