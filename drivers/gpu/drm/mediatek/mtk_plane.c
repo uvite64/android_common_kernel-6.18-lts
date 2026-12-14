@@ -335,7 +335,7 @@ int mtk_plane_init(struct drm_device *dev, struct drm_plane *plane,
 	 * the plane_idx is correct. This means that, for example, the PRIMARY
 	 * plane fed to this function will always have plane_idx zero.
 	 */
-	err = drm_plane_create_zpos_immutable_property(plane, plane_idx);
+	err = drm_plane_create_zpos_property(plane, plane_idx, plane_idx, plane_idx);
 	if (err) {
 		DRM_ERROR("Failed to create zpos property for plane %u\n", plane_idx);
 		return err;
