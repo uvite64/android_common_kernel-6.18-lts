@@ -1529,6 +1529,7 @@ static const struct mtk_dsi_driver_data mt6789_dsi_driver_data = {
 	.need_sleepout_ulps = true,
 	.mt6789_dphy_timing = true,
 	.poll_for_idle = true,
+	.support_per_frame_lp = true,
 };
 
 static const struct mtk_dsi_driver_data mt8186_dsi_driver_data = {
