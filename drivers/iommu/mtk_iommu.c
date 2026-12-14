@@ -166,6 +166,7 @@
 enum mtk_iommu_plat {
 	M4U_MT2712,
 	M4U_MT6779,
+	M4U_MT6789,
 	M4U_MT6795,
 	M4U_MT8167,
 	M4U_MT8173,
@@ -192,6 +193,7 @@ struct mtk_iommu_suspend_reg {
 	u32			int_control[MTK_IOMMU_BANK_MAX];
 	u32			int_main_control[MTK_IOMMU_BANK_MAX];
 	u32			ivrp_paddr[MTK_IOMMU_BANK_MAX];
+	bool			saved;
 };
 
 struct mtk_iommu_plat_data {
@@ -1449,6 +1451,7 @@ static int __maybe_unused mtk_iommu_runtime_suspend(struct device *dev)
 	struct mtk_iommu_data *data = dev_get_drvdata(dev);
 	struct mtk_iommu_suspend_reg *reg = &data->reg;
 	void __iomem *base;
+	bool has_dom = false;
 	int i = 0;
 
 	base = data->bank[i].base;
@@ -1464,7 +1467,10 @@ static int __maybe_unused mtk_iommu_runtime_suspend(struct device *dev)
 		reg->int_control[i] = readl_relaxed(base + REG_MMU_INT_CONTROL0);
 		reg->int_main_control[i] = readl_relaxed(base + REG_MMU_INT_MAIN_CONTROL);
 		reg->ivrp_paddr[i] = readl_relaxed(base + REG_MMU_IVRP_PADDR);
+		if (data->bank[i].m4u_dom)
+			has_dom = true;
 	} while (++i < data->plat_data->banks_num);
+	reg->saved = has_dom;
 	clk_disable_unprepare(data->bclk);
 	return 0;
 }
@@ -1484,10 +1490,12 @@ static int __maybe_unused mtk_iommu_runtime_resume(struct device *dev)
 	}
 
 	/*
-	 * Uppon first resume, only enable the clk and return, since the values of the
-	 * registers are not yet set.
+	 * Upon first resume before any bank has been initialized and suspended,
+	 * only enable the clk and return, since the values of the registers are
+	 * not yet saved. Do not key on reg->wr_len_ctrl, which may be 0 after
+	 * WR_THROT_EN clears F_MMU_WR_THROT_DIS_MASK on MT6789.
 	 */
-	if (!reg->wr_len_ctrl)
+	if (!reg->saved)
 		return 0;
 
 	base = data->bank[i].base;
@@ -1545,6 +1553,34 @@ static const struct mtk_iommu_plat_data mt6779_data = {
 	.iova_region   = single_domain,
 	.iova_region_nr = ARRAY_SIZE(single_domain),
 	.larbid_remap  = {{0}, {1}, {2}, {3}, {5}, {7, 8}, {10}, {9}},
+};
+
+static const struct mtk_iommu_iova_region mt6789_multi_dom[] = {
+	{ .iova_base = 0x0,       .size = SZ_4G }, /* disp: 0 ~ 4G */
+	{ .iova_base = SZ_4G,     .size = SZ_4G }, /* vdec/venc: 4G ~ 8G */
+	{ .iova_base = SZ_4G * 2, .size = SZ_4G }, /* cam/mdp: 8G ~ 12G */
+};
+
+static const unsigned int mt6789_larb_region_msk[ARRAY_SIZE(mt6789_multi_dom)][MTK_LARB_NR_MAX] = {
+	[0] = {~0, ~0}, /* Region0: larb0/1 (display) */
+	[1] = {[4] = ~0, [7] = ~0}, /* Region1: larb4/7 (vdec/venc) */
+	[2] = {[2] = ~0, [9] = ~0, [13] = ~0, [14] = ~0,
+	       [16] = ~0, [17] = ~0, [19] = ~0, [20] = ~0}, /* Region2: cam/mdp */
+};
+
+static const struct mtk_iommu_plat_data mt6789_data_mm = {
+	.m4u_plat             = M4U_MT6789,
+	.flags                = HAS_BCLK | HAS_SUB_COMM_2BITS | OUT_ORDER_WR_EN |
+				WR_THROT_EN | IOVA_34_EN | MTK_IOMMU_TYPE_MM,
+	.inv_sel_reg          = REG_MMU_INV_SEL_GEN2,
+	.banks_num            = 1,
+	.banks_enable         = {true},
+	.iova_region          = mt6789_multi_dom,
+	.iova_region_nr       = ARRAY_SIZE(mt6789_multi_dom),
+	.iova_region_larb_msk = mt6789_larb_region_msk,
+	.larbid_remap         = {{0}, {1}, {4}, {7}, {2}, {9, 11, 19, 20},
+				 {MTK_INVALID_LARBID, 14, 16},
+				 {MTK_INVALID_LARBID, 13, MTK_INVALID_LARBID, 17}},
 };
 
 static const struct mtk_iommu_plat_data mt6795_data = {
@@ -1800,7 +1836,7 @@ static const struct mtk_iommu_plat_data mt8365_data = {
 static const struct of_device_id mtk_iommu_of_ids[] = {
 	{ .compatible = "mediatek,mt2712-m4u", .data = &mt2712_data},
 	{ .compatible = "mediatek,mt6779-m4u", .data = &mt6779_data},
-	{ .compatible = "mediatek,mt6789-iommu-mm", .data = &mt8186_data_mm},
+	{ .compatible = "mediatek,mt6789-iommu-mm", .data = &mt6789_data_mm},
 	{ .compatible = "mediatek,mt6795-m4u", .data = &mt6795_data},
 	{ .compatible = "mediatek,mt6893-iommu-mm", .data = &mt6893_data},
 	{ .compatible = "mediatek,mt8167-m4u", .data = &mt8167_data},
