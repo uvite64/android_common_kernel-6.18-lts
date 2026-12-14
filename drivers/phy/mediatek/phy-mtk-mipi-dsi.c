@@ -58,9 +58,21 @@ static int mtk_mipi_tx_power_off(struct phy *phy)
 	return 0;
 }
 
+static int mtk_mipi_tx_set_mode(struct phy *phy, enum phy_mode mode,
+				int submode)
+{
+	struct mtk_mipi_tx *mipi_tx = phy_get_drvdata(phy);
+
+	if (!mipi_tx->driver_data->mipi_tx_set_mode)
+		return 0;
+
+	return mipi_tx->driver_data->mipi_tx_set_mode(phy, mode, submode);
+}
+
 static const struct phy_ops mtk_mipi_tx_ops = {
 	.power_on = mtk_mipi_tx_power_on,
 	.power_off = mtk_mipi_tx_power_off,
+	.set_mode = mtk_mipi_tx_set_mode,
 	.owner = THIS_MODULE,
 };
 
@@ -181,6 +193,7 @@ static int mtk_mipi_tx_probe(struct platform_device *pdev)
 
 static const struct of_device_id mtk_mipi_tx_match[] = {
 	{ .compatible = "mediatek,mt2701-mipi-tx", .data = &mt2701_mipitx_data },
+	{ .compatible = "mediatek,mt6789-mipi-tx", .data = &mt6789_mipitx_data },
 	{ .compatible = "mediatek,mt8173-mipi-tx", .data = &mt8173_mipitx_data },
 	{ .compatible = "mediatek,mt8183-mipi-tx", .data = &mt8183_mipitx_data },
 	{ /* sentinel */ }
