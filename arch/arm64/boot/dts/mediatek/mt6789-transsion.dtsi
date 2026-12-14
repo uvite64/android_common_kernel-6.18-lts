@@ -548,6 +548,11 @@
 	};
 };
 
+/* Avoid false critical trips on cpu6/cpu7 during early boot */
+&lvts {
+	status = "disabled";
+};
+
 &ufshci {
 	vcc-supply = <&mt6366_vemc_reg>;
 	status = "okay";
