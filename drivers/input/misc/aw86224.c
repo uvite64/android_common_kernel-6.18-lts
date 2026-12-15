@@ -7,9 +7,11 @@
 #include <linux/bits.h>
 #include <linux/delay.h>
 #include <linux/gpio/consumer.h>
+#include <linux/hrtimer.h>
 #include <linux/i2c.h>
 #include <linux/input.h>
 #include <linux/interrupt.h>
+#include <linux/leds.h>
 #include <linux/module.h>
 #include <linux/mutex.h>
 #include <linux/pm.h>
@@ -128,6 +130,9 @@
 #define AW86224_BASEADDRH_VAL		(AW86224_RAM_BASE_ADDR >> 8)
 #define AW86224_BASEADDRL_VAL		(AW86224_RAM_BASE_ADDR & 0xff)
 
+#define AW86224_DEFAULT_DURATION_MS	50
+#define AW86224_MAX_DURATION_MS		15000
+
 struct aw86224_sram_header {
 	u8 version;
 	__be16 start_address;
@@ -140,9 +145,14 @@ struct aw86224_data {
 	struct regmap *regmap;
 	struct gpio_desc *reset_gpio;
 	struct input_dev *input_dev;
+#if IS_ENABLED(CONFIG_LEDS_CLASS)
+	struct led_classdev led_cdev;
+#endif
+	struct hrtimer stop_timer;
 	struct work_struct play_work;
 	struct mutex lock;
 	spinlock_t level_lock;
+	unsigned int duration_ms;
 	u16 target_level;
 	u8 current_gain;
 	bool running;
@@ -306,22 +316,38 @@ out_unlock:
 		dev_err(haptics->dev, "Playback update failed: %d\n", err);
 }
 
-static int aw86224_haptics_play(struct input_dev *dev, void *data,
-				struct ff_effect *effect)
+static void aw86224_schedule_level(struct aw86224_data *haptics, u16 level)
 {
-	struct aw86224_data *haptics = input_get_drvdata(dev);
 	unsigned long flags;
-	u16 level;
-
-	level = effect->u.rumble.strong_magnitude;
-	if (!level)
-		level = effect->u.rumble.weak_magnitude;
 
 	spin_lock_irqsave(&haptics->level_lock, flags);
 	haptics->target_level = level;
 	spin_unlock_irqrestore(&haptics->level_lock, flags);
 
 	schedule_work(&haptics->play_work);
+}
+
+static enum hrtimer_restart aw86224_stop_timer_fn(struct hrtimer *timer)
+{
+	struct aw86224_data *haptics =
+		container_of(timer, struct aw86224_data, stop_timer);
+
+	aw86224_schedule_level(haptics, 0);
+	return HRTIMER_NORESTART;
+}
+
+static int aw86224_haptics_play(struct input_dev *dev, void *data,
+				struct ff_effect *effect)
+{
+	struct aw86224_data *haptics = input_get_drvdata(dev);
+	u16 level;
+
+	level = effect->u.rumble.strong_magnitude;
+	if (!level)
+		level = effect->u.rumble.weak_magnitude;
+
+	hrtimer_try_to_cancel(&haptics->stop_timer);
+	aw86224_schedule_level(haptics, level);
 	return 0;
 }
 
@@ -329,6 +355,8 @@ static int aw86224_halt_playback(struct aw86224_data *haptics)
 {
 	unsigned long flags;
 	int err;
+
+	hrtimer_cancel(&haptics->stop_timer);
 
 	spin_lock_irqsave(&haptics->level_lock, flags);
 	haptics->target_level = 0;
@@ -344,6 +372,112 @@ static int aw86224_halt_playback(struct aw86224_data *haptics)
 
 	return err;
 }
+
+#if IS_ENABLED(CONFIG_LEDS_CLASS)
+static void aw86224_led_brightness_set(struct led_classdev *cdev,
+				       enum led_brightness brightness)
+{
+	struct aw86224_data *haptics =
+		container_of(cdev, struct aw86224_data, led_cdev);
+
+	hrtimer_try_to_cancel(&haptics->stop_timer);
+	aw86224_schedule_level(haptics, brightness == LED_OFF ? 0 : U16_MAX);
+}
+
+static ssize_t duration_show(struct device *dev, struct device_attribute *attr,
+			     char *buf)
+{
+	struct led_classdev *cdev = dev_get_drvdata(dev);
+	struct aw86224_data *haptics =
+		container_of(cdev, struct aw86224_data, led_cdev);
+	unsigned long flags;
+	unsigned int duration;
+
+	spin_lock_irqsave(&haptics->level_lock, flags);
+	duration = haptics->duration_ms;
+	spin_unlock_irqrestore(&haptics->level_lock, flags);
+
+	return sysfs_emit(buf, "%u\n", duration);
+}
+
+static ssize_t duration_store(struct device *dev, struct device_attribute *attr,
+			      const char *buf, size_t count)
+{
+	struct led_classdev *cdev = dev_get_drvdata(dev);
+	struct aw86224_data *haptics =
+		container_of(cdev, struct aw86224_data, led_cdev);
+	unsigned long flags;
+	u32 val;
+	int err;
+
+	err = kstrtou32(buf, 10, &val);
+	if (err)
+		return err;
+
+	val = min_t(u32, val, AW86224_MAX_DURATION_MS);
+
+	spin_lock_irqsave(&haptics->level_lock, flags);
+	haptics->duration_ms = val;
+	spin_unlock_irqrestore(&haptics->level_lock, flags);
+
+	return count;
+}
+
+static ssize_t activate_show(struct device *dev, struct device_attribute *attr,
+			     char *buf)
+{
+	struct led_classdev *cdev = dev_get_drvdata(dev);
+	struct aw86224_data *haptics =
+		container_of(cdev, struct aw86224_data, led_cdev);
+
+	return sysfs_emit(buf, "%u\n", READ_ONCE(haptics->running) ? 1 : 0);
+}
+
+static ssize_t activate_store(struct device *dev, struct device_attribute *attr,
+			      const char *buf, size_t count)
+{
+	struct led_classdev *cdev = dev_get_drvdata(dev);
+	struct aw86224_data *haptics =
+		container_of(cdev, struct aw86224_data, led_cdev);
+	unsigned long flags;
+	unsigned int duration;
+	u32 val;
+	int err;
+
+	err = kstrtou32(buf, 10, &val);
+	if (err)
+		return err;
+
+	hrtimer_cancel(&haptics->stop_timer);
+	if (!val) {
+		aw86224_schedule_level(haptics, 0);
+		return count;
+	}
+
+	spin_lock_irqsave(&haptics->level_lock, flags);
+	duration = haptics->duration_ms;
+	spin_unlock_irqrestore(&haptics->level_lock, flags);
+
+	if (!duration)
+		return count;
+
+	aw86224_schedule_level(haptics, U16_MAX);
+	hrtimer_start(&haptics->stop_timer, ms_to_ktime(duration),
+		      HRTIMER_MODE_REL);
+
+	return count;
+}
+
+static DEVICE_ATTR_RW(duration);
+static DEVICE_ATTR_RW(activate);
+
+static struct attribute *aw86224_led_attrs[] = {
+	&dev_attr_duration.attr,
+	&dev_attr_activate.attr,
+	NULL,
+};
+ATTRIBUTE_GROUPS(aw86224_led);
+#endif
 
 static void aw86224_close(struct input_dev *input)
 {
@@ -637,6 +771,9 @@ static int aw86224_probe(struct i2c_client *client)
 	haptics->client = client;
 	mutex_init(&haptics->lock);
 	spin_lock_init(&haptics->level_lock);
+	haptics->duration_ms = AW86224_DEFAULT_DURATION_MS;
+	hrtimer_setup(&haptics->stop_timer, aw86224_stop_timer_fn,
+		      CLOCK_MONOTONIC, HRTIMER_MODE_REL);
 	INIT_WORK(&haptics->play_work, aw86224_play_work);
 	i2c_set_clientdata(client, haptics);
 
@@ -712,6 +849,17 @@ static int aw86224_probe(struct i2c_client *client)
 	if (err)
 		return dev_err_probe(haptics->dev, err,
 				     "Failed to register input device\n");
+
+#if IS_ENABLED(CONFIG_LEDS_CLASS)
+	haptics->led_cdev.name = "vibrator_single";
+	haptics->led_cdev.brightness_set = aw86224_led_brightness_set;
+	haptics->led_cdev.groups = aw86224_led_groups;
+
+	err = devm_led_classdev_register(haptics->dev, &haptics->led_cdev);
+	if (err)
+		return dev_err_probe(haptics->dev, err,
+				     "Failed to register vibrator LED\n");
+#endif
 
 	return 0;
 }
