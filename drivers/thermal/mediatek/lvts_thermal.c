@@ -57,6 +57,7 @@
 #define LVTS_PROTTB(__base)		(__base + 0x00C8)
 #define LVTS_PROTTC(__base)		(__base + 0x00CC)
 #define LVTS_CLKEN(__base)		(__base + 0x00E4)
+#define LVTS_SPARE0(__base)		(__base + 0x00F0)
 
 #define LVTS_PERIOD_UNIT			0
 #define LVTS_GROUP_INTERVAL			0
@@ -65,6 +66,9 @@
 #define LVTS_HW_FILTER				0x0
 #define LVTS_TSSEL_CONF				0x13121110
 #define LVTS_CALSCALE_CONF			0x300
+
+#define LVTS_FW_INIT_MASK			GENMASK(11, 0)
+#define LVTS_FW_INIT_MAGIC			0x555
 
 #define LVTS_MONINT_OFFSET_HIGH_INTEN_SENSOR0		BIT(3)
 #define LVTS_MONINT_OFFSET_HIGH_INTEN_SENSOR1		BIT(8)
@@ -136,6 +140,7 @@ struct lvts_data {
 	unsigned int def_calibration;
 	u16 start_settle_us;
 	bool cal_16bit;
+	bool fw_init_handover;
 	bool skip_zero_msr;
 };
 
@@ -1256,17 +1261,43 @@ static int lvts_ctrl_start(struct device *dev, struct lvts_ctrl *lvts_ctrl)
 	return 0;
 }
 
+static bool lvts_domain_fw_initialized(struct lvts_domain *lvts_td,
+				       const struct lvts_data *lvts_data)
+{
+	int i;
+
+	if (!lvts_data->fw_init_handover)
+		return false;
+
+	for (i = 0; i < lvts_td->num_lvts_ctrl; i++) {
+		u32 val = readl(LVTS_SPARE0(lvts_td->lvts_ctrl[i].base));
+
+		if ((val & LVTS_FW_INIT_MASK) != LVTS_FW_INIT_MAGIC)
+			return false;
+	}
+
+	for (i = 0; i < lvts_td->num_lvts_ctrl; i++)
+		writel(0, LVTS_SPARE0(lvts_td->lvts_ctrl[i].base));
+
+	return true;
+}
+
 static int lvts_domain_init(struct device *dev, struct lvts_domain *lvts_td,
 					const struct lvts_data *lvts_data)
 {
 	struct lvts_ctrl *lvts_ctrl;
+	bool fw_init;
 	int i, ret;
 
 	ret = lvts_ctrl_init(dev, lvts_td, lvts_data);
 	if (ret)
 		return ret;
 
-	ret = lvts_domain_reset(dev, lvts_td->reset);
+	fw_init = lvts_domain_fw_initialized(lvts_td, lvts_data);
+	if (fw_init)
+		dev_info(dev, "Taking over the LVTS set up by the bootloader\n");
+	else
+		ret = lvts_domain_reset(dev, lvts_td->reset);
 	if (ret) {
 		dev_dbg(dev, "Failed to reset domain");
 		return ret;
@@ -1294,6 +1325,9 @@ static int lvts_domain_init(struct device *dev, struct lvts_domain *lvts_td,
 			return ret;
 		}
 
+		if (fw_init)
+			goto configure;
+
 		ret = lvts_ctrl_connect(dev, lvts_ctrl);
 		if (ret) {
 			dev_dbg(dev, "Failed to connect to LVTS controller");
@@ -1311,7 +1345,7 @@ static int lvts_domain_init(struct device *dev, struct lvts_domain *lvts_td,
 			dev_dbg(dev, "Failed to calibrate controller");
 			return ret;
 		}
-
+configure:
 		ret = lvts_ctrl_configure(dev, lvts_ctrl);
 		if (ret) {
 			dev_dbg(dev, "Failed to configure controller");
@@ -1839,6 +1873,7 @@ static const struct lvts_data mt6789_lvts_data = {
 	.def_calibration = 35000,
 	.start_settle_us = 2000,
 	.cal_16bit	= true,
+	.fw_init_handover = true,
 	.skip_zero_msr	= true,
 };
 
