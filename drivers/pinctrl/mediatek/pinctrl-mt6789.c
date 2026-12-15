@@ -1133,7 +1133,7 @@ static const struct mtk_pin_field_calc mt6789_pin_rsel_range[] = {
 	PIN_FIELD_BASE(149, 149, 6, 0x0130, 0x10, 21, 3),
 };
 
-static const unsigned int mt6789_pull_type[] = {
+static const unsigned int mt6789_pull_type[ARRAY_SIZE(mtk_pins_mt6789)] = {
 	1 /* 0 */, 1 /* 1 */, 1 /* 2 */, 1 /* 3 */, 1 /* 4 */,
 	1 /* 5 */, 1 /* 6 */, 1 /* 7 */, 1 /* 8 */, 1 /* 9 */,
 	1 /* 10 */, 1 /* 11 */, 1 /* 12 */, 1 /* 13 */, 1 /* 14 */,
