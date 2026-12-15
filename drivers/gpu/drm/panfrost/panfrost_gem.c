@@ -152,6 +152,7 @@ int panfrost_gem_open(struct drm_gem_object *obj, struct drm_file *file_priv)
 	size_t size = obj->size;
 	u64 align;
 	struct panfrost_gem_object *bo = to_panfrost_bo(obj);
+	struct panfrost_device *pfdev = to_panfrost_device(obj->dev);
 	unsigned long color = bo->noexec ? PANFROST_BO_NOEXEC : 0;
 	struct panfrost_file_priv *priv = file_priv->driver_priv;
 	struct panfrost_gem_mapping *mapping;
@@ -184,17 +185,34 @@ int panfrost_gem_open(struct drm_gem_object *obj, struct drm_file *file_priv)
 	if (ret)
 		goto err;
 
+	ret = dma_resv_lock_interruptible(obj->resv, NULL);
+	if (ret)
+		goto err;
+
+	if (bo->base.madv < 0) {
+		ret = -EINVAL;
+		goto unlock;
+	}
+
 	if (!bo->is_heap) {
 		ret = panfrost_mmu_map(mapping);
 		if (ret)
-			goto err;
+			goto unlock;
+	}
+
+	if (bo->base.madv == PANFROST_MADV_DONTNEED) {
+		mutex_lock(&pfdev->shrinker_lock);
+		drm_gem_shmem_madvise_locked(&bo->base, PANFROST_MADV_WILLNEED);
+		list_del_init(&bo->base.madv_list);
+		mutex_unlock(&pfdev->shrinker_lock);
 	}
 
 	mutex_lock(&bo->mappings.lock);
-	WARN_ON(bo->base.madv != PANFROST_MADV_WILLNEED);
 	list_add_tail(&mapping->node, &bo->mappings.list);
 	mutex_unlock(&bo->mappings.lock);
 
+unlock:
+	dma_resv_unlock(obj->resv);
 err:
 	if (ret)
 		panfrost_gem_mapping_put(mapping);

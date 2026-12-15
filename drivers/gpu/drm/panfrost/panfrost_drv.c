@@ -443,6 +443,10 @@ static int panfrost_ioctl_madvise(struct drm_device *dev, void *data,
 	struct panfrost_gem_object *bo;
 	int ret = 0;
 
+	if (args->madv != PANFROST_MADV_WILLNEED &&
+	    args->madv != PANFROST_MADV_DONTNEED)
+		return -EINVAL;
+
 	gem_obj = drm_gem_object_lookup(file_priv, args->handle);
 	if (!gem_obj) {
 		DRM_DEBUG("Failed to look up GEM BO %d\n", args->handle);
@@ -473,7 +477,7 @@ static int panfrost_ioctl_madvise(struct drm_device *dev, void *data,
 		 * anyway, so let's not bother.
 		 */
 		if (!list_is_singular(&bo->mappings.list) ||
-		    WARN_ON_ONCE(first->mmu != priv->mmu)) {
+		    first->mmu != priv->mmu) {
 			ret = -EINVAL;
 			goto out_unlock_mappings;
 		}
