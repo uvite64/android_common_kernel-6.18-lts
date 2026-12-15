@@ -550,6 +550,7 @@
 
 &ufshci {
 	vcc-supply = <&mt6366_vemc_reg>;
+	vcc-max-microamp = <800000>;
 	status = "okay";
 };
 
