@@ -134,7 +134,9 @@ struct lvts_data {
 	int temp_offset;
 	int gt_calib_bit_offset;
 	unsigned int def_calibration;
+	u16 start_settle_us;
 	bool cal_16bit;
+	bool skip_zero_msr;
 };
 
 struct lvts_sensor {
@@ -145,6 +147,7 @@ struct lvts_sensor {
 	int dt_id;
 	int low_thresh;
 	int high_thresh;
+	u8 zero_msr_count;
 };
 
 struct lvts_ctrl {
@@ -326,6 +329,17 @@ static int lvts_get_temp(struct thermal_zone_device *tz, int *temp)
 	 */
 	if (rc)
 		return -EAGAIN;
+
+	if (lvts_data->skip_zero_msr) {
+		if (!(value & 0xFFFF)) {
+			if (lvts_sensor->zero_msr_count < 4) {
+				lvts_sensor->zero_msr_count++;
+				return -EAGAIN;
+			}
+			return -EIO;
+		}
+		lvts_sensor->zero_msr_count = 0;
+	}
 
 	*temp = lvts_raw_to_temp(value & 0xFFFF, lvts_data->temp_factor);
 
@@ -1235,6 +1249,10 @@ static int lvts_ctrl_start(struct device *dev, struct lvts_ctrl *lvts_ctrl)
 		writel(sensor_map | BIT(9), LVTS_MONCTL0(lvts_ctrl->base));
 	}
 
+	if (sensor_map && lvts_ctrl->lvts_data->start_settle_us)
+		usleep_range(lvts_ctrl->lvts_data->start_settle_us,
+			     lvts_ctrl->lvts_data->start_settle_us + 1000);
+
 	return 0;
 }
 
@@ -1819,7 +1837,9 @@ static const struct lvts_data mt6789_lvts_data = {
 	.temp_offset	= LVTS_COEFF_B_MT8195,
 	.gt_calib_bit_offset = 24,
 	.def_calibration = 35000,
+	.start_settle_us = 2000,
 	.cal_16bit	= true,
+	.skip_zero_msr	= true,
 };
 
 static const struct lvts_data mt7988_lvts_ap_data = {
