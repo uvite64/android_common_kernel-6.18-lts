@@ -373,8 +373,9 @@
 
 &kpd {
 	keypad,num-rows = <1>;
-	keypad,num-columns = <1>;
-	linux,keymap = <MATRIX_KEY(0, 0, KEY_VOLUMEDOWN)>;
+	keypad,num-columns = <2>;
+	linux,keymap = <MATRIX_KEY(0, 0, KEY_VOLUMEDOWN)
+			MATRIX_KEY(0, 1, KEY_VOLUMEUP)>;
 	status = "okay";
 };
 
