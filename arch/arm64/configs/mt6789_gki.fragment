@@ -1,4 +1,5 @@
 # CONFIG_CFI is not set
+# CONFIG_AUTOFDO_CLANG is not set
 # CONFIG_MODVERSIONS is not set
 # CONFIG_MODULE_SIG is not set
 # CONFIG_DEBUG_INFO_BTF is not set
