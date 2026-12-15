@@ -1018,6 +1018,7 @@ static const struct power_supply_desc bq25890_power_supply_desc = {
 	.set_property = bq25890_power_supply_set_property,
 	.property_is_writeable = bq25890_power_supply_property_is_writeable,
 	.external_power_changed	= bq25890_charger_external_power_changed,
+	.no_thermal = true,
 };
 
 static int bq25890_power_supply_init(struct bq25890_device *bq)
