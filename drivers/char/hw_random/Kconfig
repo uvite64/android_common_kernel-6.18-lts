@@ -478,6 +478,13 @@ config HW_RANDOM_MTK
 
 	  If unsure, say Y.
 
+config HW_RANDOM_MTK_SEC
+	tristate "MediaTek Secure World SMC Random Number Generator support"
+	depends on (ARCH_MEDIATEK || COMPILE_TEST) && HAVE_ARM_SMCCC && OF
+	help
+	  This driver provides kernel-side support for the MediaTek Secure
+	  World TRNG accessed via ARM SMCCC SiP calls.
+
 config HW_RANDOM_S390
 	tristate "S390 True Random Number Generator support"
 	depends on S390
