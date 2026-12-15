@@ -34,6 +34,26 @@
 	};
 
 	/* 10k NTC to ground, 24k pull up to 2.8 V, as in the stock gauge */
+	otg_vchg_en: regulator-otg-vchg {
+		compatible = "regulator-fixed";
+		regulator-name = "otg-vchg-en";
+		regulator-min-microvolt = <5000000>;
+		regulator-max-microvolt = <5000000>;
+		gpio = <&pio 154 GPIO_ACTIVE_HIGH>;
+		enable-active-high;
+		startup-delay-us = <100000>;
+		vin-supply = <&otg_vbus>;
+	};
+
+	otg_ovp1_en: regulator-otg-ovp1 {
+		compatible = "regulator-fixed";
+		regulator-name = "otg-ovp1-en";
+		regulator-min-microvolt = <5000000>;
+		regulator-max-microvolt = <5000000>;
+		gpio = <&pio 153 GPIO_ACTIVE_LOW>;
+		vin-supply = <&otg_vchg_en>;
+	};
+
 	battery_ntc: thermistor-battery {
 		compatible = "murata,ncp15xh103";
 		io-channels = <&pmic_adc MT6358_AUXADC_BAT_TEMP>;
@@ -287,7 +307,7 @@
 		interrupts-extended = <&pio 69 IRQ_TYPE_LEVEL_LOW>;
 		pinctrl-names = "default";
 		pinctrl-0 = <&typec_irq_pins>;
-		vbus-supply = <&otg_vbus>;
+		vbus-supply = <&sc8548_otg>;
 		wakeup-source;
 
 		connector {
@@ -335,6 +355,19 @@
 		otg_vbus: usb-otg-vbus {
 			regulator-name = "usb-otg-vbus";
 		};
+	};
+};
+
+&i2c9 {
+	pinctrl-names = "default";
+	pinctrl-0 = <&i2c9_pins>;
+	status = "okay";
+
+	sc8548_otg: regulator@6a {
+		compatible = "southchip,sc8548";
+		reg = <0x6a>;
+		regulator-name = "sc8548-otg-vbus";
+		vin-supply = <&otg_ovp1_en>;
 	};
 };
 
