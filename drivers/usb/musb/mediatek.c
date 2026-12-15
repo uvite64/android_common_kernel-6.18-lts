@@ -68,9 +68,20 @@ static int mtk_otg_switch_set(struct mtk_glue *glue, enum usb_role role)
 	struct musb *musb = glue->musb;
 	u8 devctl = readb(musb->mregs + MUSB_DEVCTL);
 	enum usb_role new_role;
+	unsigned long flags;
+	u8 power;
 
 	if (role == glue->role)
 		return 0;
+
+	if (glue->role == USB_ROLE_DEVICE) {
+		spin_lock_irqsave(&musb->lock, flags);
+		power = musb_readb(musb->mregs, MUSB_POWER);
+		power &= ~MUSB_POWER_SOFTCONN;
+		musb_writeb(musb->mregs, MUSB_POWER, power);
+		musb_g_disconnect(musb);
+		spin_unlock_irqrestore(&musb->lock, flags);
+	}
 
 	switch (role) {
 	case USB_ROLE_HOST:
@@ -96,6 +107,13 @@ static int mtk_otg_switch_set(struct mtk_glue *glue, enum usb_role role)
 
 		phy_set_mode(glue->phy, glue->phy_mode);
 		MUSB_DEV_MODE(musb);
+		spin_lock_irqsave(&musb->lock, flags);
+		if (musb->softconnect) {
+			power = musb_readb(musb->mregs, MUSB_POWER);
+			power |= MUSB_POWER_SOFTCONN | MUSB_POWER_HSENAB;
+			musb_writeb(musb->mregs, MUSB_POWER, power);
+		}
+		spin_unlock_irqrestore(&musb->lock, flags);
 		break;
 	case USB_ROLE_NONE:
 		glue->phy_mode = PHY_MODE_USB_OTG;
