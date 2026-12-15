@@ -4305,7 +4305,6 @@ static int selinux_kernel_read_file(struct file *file,
 
 	switch (id) {
 	case READING_FIRMWARE:
-		rc = selinux_kernel_load_from_file(file, SYSTEM__FIRMWARE_LOAD);
 		break;
 	case READING_MODULE:
 	case READING_MODULE_COMPRESSED:
@@ -4342,7 +4341,6 @@ static int selinux_kernel_load_data(enum kernel_load_data_id id, bool contents)
 
 	switch (id) {
 	case LOADING_FIRMWARE:
-		rc = selinux_kernel_load_from_file(NULL, SYSTEM__FIRMWARE_LOAD);
 		break;
 	case LOADING_MODULE:
 		rc = selinux_kernel_load_from_file(NULL, SYSTEM__MODULE_LOAD);
