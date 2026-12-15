@@ -593,6 +593,7 @@ fn ashmem_memfd_ioctl_inner(file: &File, cmd: u32, arg: usize) -> Result<isize> 
 
     let size = _IOC_SIZE(cmd);
     match cmd {
+        #[allow(unreachable_code)]
         bindings::ASHMEM_GET_NAME => {
             pin_init::stack_pin_init! {
                 let full_name = shmem::DentryNameSnapshot::new(file)
