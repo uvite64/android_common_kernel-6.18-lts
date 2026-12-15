@@ -88,7 +88,7 @@
 		 * LK's full 8 GB, and scanned out until mediatek-drm takes over.
 		 */
 		lk_fb: framebuffer@ff1a4000 {
-			reg = <0x0 0xff1a4000 0x0 0x487000>;
+			reg = <0x0 0xff1a4000 0x0 0xe53000>;
 			no-map;
 		};
 
