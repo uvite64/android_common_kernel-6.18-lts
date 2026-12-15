@@ -1809,6 +1809,14 @@ config REGULATOR_WM8994
 	  This driver provides support for the voltage regulators on the
 	  WM8994 CODEC.
 
+config REGULATOR_SC8548
+	tristate "SouthChip SC8548 OTG pass-through regulator"
+	depends on I2C
+	select REGMAP_I2C
+	help
+	  This driver exposes the reverse OTG VBUS pass-through switch on the
+	  SouthChip SC8548 charge pump IC as a regulator.
+
 config REGULATOR_QCOM_LABIBB
 	tristate "QCOM LAB/IBB regulator support"
 	depends on SPMI || COMPILE_TEST
