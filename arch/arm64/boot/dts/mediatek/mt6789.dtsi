@@ -965,6 +965,14 @@
 			#address-cells = <1>;
 			#size-cells = <1>;
 
+			socinfo-data1@4c {
+				reg = <0x4c 0x4>;
+			};
+
+			socinfo-data2@50 {
+				reg = <0x50 0x4>;
+			};
+
 			u2_intr: usb2-intr@1b0 {
 				reg = <0x1b0 0x1>;
 				bits = <0 5>;
