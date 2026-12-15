@@ -240,6 +240,11 @@ static const u8 ft8057s_bl_prelude[] = {
 	0x00, 0x07, 0x02, 0x53, 0x2c,
 };
 
+static const u8 ft8057s_deep_standby[] = {
+	0x02, 0x00, 0x00,
+	0x05, 0xf7, 0x5a, 0xa5, 0x95, 0x27,
+};
+
 struct s666ln_desc {
 	const struct drm_display_mode *modes;
 	int num_modes;
@@ -247,7 +252,15 @@ struct s666ln_desc {
 	size_t init_len;
 	const u8 *bl_prelude;
 	size_t bl_prelude_len;
+	const u8 *standby;
+	size_t standby_len;
+	unsigned int reset_high_ms;
+	unsigned int reset_low_ms;
+	unsigned int reset_settle_ms;
 	unsigned int sleep_out_ms;
+	unsigned int display_off_ms;
+	unsigned int sleep_in_ms;
+	bool reset_on_power_off;
 	unsigned long hs_rate;
 };
 
@@ -324,11 +337,11 @@ static int s666ln_prepare(struct drm_panel *panel)
 	usleep_range(10000, 11000);
 
 	gpiod_set_value_cansleep(ctx->reset, 0);
-	usleep_range(5000, 6000);
+	fsleep(desc->reset_high_ms * USEC_PER_MSEC);
 	gpiod_set_value_cansleep(ctx->reset, 1);
-	usleep_range(3000, 4000);
+	fsleep(desc->reset_low_ms * USEC_PER_MSEC);
 	gpiod_set_value_cansleep(ctx->reset, 0);
-	usleep_range(12000, 13000);
+	fsleep(desc->reset_settle_ms * USEC_PER_MSEC);
 
 	s666ln_send_seq(&mctx, desc->init, desc->init_len, desc->sleep_out_ms);
 	mipi_dsi_msleep(&mctx, 20);
@@ -349,15 +362,23 @@ static int s666ln_unprepare(struct drm_panel *panel)
 {
 	struct s666ln_panel *ctx = to_panel(panel);
 	struct mipi_dsi_multi_context mctx = { .dsi = ctx->dsi };
+	const struct s666ln_desc *desc = ctx->desc;
 
 	mipi_dsi_dcs_set_display_off_multi(&mctx);
-	mipi_dsi_msleep(&mctx, 20);
+	mipi_dsi_msleep(&mctx, desc->display_off_ms);
 	mipi_dsi_dcs_enter_sleep_mode_multi(&mctx);
-	mipi_dsi_msleep(&mctx, 60);
+	mipi_dsi_msleep(&mctx, desc->sleep_in_ms);
 
-	gpiod_set_value_cansleep(ctx->reset, 1);
+	if (desc->standby) {
+		s666ln_send_seq(&mctx, desc->standby, desc->standby_len, 0);
+		mipi_dsi_usleep_range(&mctx, 3000, 4000);
+	}
+
+	if (desc->reset_on_power_off)
+		gpiod_set_value_cansleep(ctx->reset, 1);
+	usleep_range(5000, 6000);
 	regulator_disable(ctx->supplies[1].consumer);
-	usleep_range(3000, 4000);
+	usleep_range(5000, 6000);
 	regulator_disable(ctx->supplies[0].consumer);
 
 	return 0;
@@ -439,7 +460,15 @@ static const struct s666ln_desc ft8057s_desc = {
 	.init_len = ARRAY_SIZE(ft8057s_init),
 	.bl_prelude = ft8057s_bl_prelude,
 	.bl_prelude_len = ARRAY_SIZE(ft8057s_bl_prelude),
+	.standby = ft8057s_deep_standby,
+	.standby_len = ARRAY_SIZE(ft8057s_deep_standby),
+	.reset_high_ms = 5,
+	.reset_low_ms = 3,
+	.reset_settle_ms = 12,
 	.sleep_out_ms = 90,
+	.display_off_ms = 60,
+	.sleep_in_ms = 20,
+	.reset_on_power_off = false,
 	.hs_rate = 1310000000,
 };
 
@@ -456,8 +485,13 @@ static const struct s666ln_desc td4160_desc = {
 	.num_modes = 1,
 	.init = td4160_init,
 	.init_len = ARRAY_SIZE(td4160_init),
-	/* The TD4160 sleep out delay is not traced from the stock module */
-	.sleep_out_ms = 120,
+	.reset_high_ms = 15,
+	.reset_low_ms = 10,
+	.reset_settle_ms = 15,
+	.sleep_out_ms = 70,
+	.display_off_ms = 20,
+	.sleep_in_ms = 120,
+	.reset_on_power_off = true,
 	.hs_rate = 1126000000,
 };
 
