@@ -118,6 +118,7 @@
 
 #define AW86224_REG_EFRD9		0x64
 #define AW86224_EFRD9_CHIP_MASK		(BIT(6) | BIT(0))
+#define AW86224_EFRD9_AW86214		0
 #define AW86224_EFRD9_AW86224		BIT(0)
 
 #define AW86224_REG_ANACFG14		0x77
@@ -384,7 +385,8 @@ static int aw86224_detect(struct aw86224_data *haptics)
 		return dev_err_probe(haptics->dev, err,
 				     "Failed to read chip variant\n");
 
-	if ((val & AW86224_EFRD9_CHIP_MASK) != AW86224_EFRD9_AW86224)
+	if ((val & AW86224_EFRD9_CHIP_MASK) != AW86224_EFRD9_AW86224 &&
+	    (val & AW86224_EFRD9_CHIP_MASK) != AW86224_EFRD9_AW86214)
 		return dev_err_probe(haptics->dev, -ENODEV,
 				     "Unsupported AW8622x variant: 0x%02x\n",
 				     val);
