@@ -59,7 +59,12 @@ struct mt6358_gauge {
 	struct thermal_zone_device *tz;
 	struct delayed_work poll_work;
 	struct mutex fg_lock;
+	struct mutex soc_lock;
 	u32 shunt_uohm;
+	bool soc_initialized;
+	int base_charge_uah;
+	int base_car_uah;
+	int last_charge_uah;
 	int last_status;
 	int last_cap;
 };
@@ -291,23 +296,82 @@ static int mt6358_gauge_get_health(struct mt6358_gauge *fg)
 static int mt6358_gauge_sample_state(struct mt6358_gauge *fg, int *status,
 				     int *cap)
 {
-	int vbat_uv, iavg_ua = 0, temp_mc, temp_degc = MT6358_AMBIENT_TEMP_DEGC;
-	int ocv_uv, ret;
+	struct power_supply_battery_info *info = fg->psy->battery_info;
+	int vbat_uv, iavg_ua = 0, car_uah = 0, temp_mc;
+	int temp_degc = MT6358_AMBIENT_TEMP_DEGC;
+	int ocv_uv, ocv_cap, cc_cap, full_uah = 0, ret, fg_ret;
+	s64 est_uah;
 
 	ret = mt6358_gauge_read_vbat_uv(fg, &vbat_uv);
 	if (ret)
 		return ret;
 
-	mt6358_gauge_read_fg_sample(fg, NULL, &iavg_ua, NULL);
+	fg_ret = mt6358_gauge_read_fg_sample(fg, NULL, &iavg_ua, &car_uah);
 
 	if (!mt6358_gauge_read_temp_mc(fg, &temp_mc))
 		temp_degc = temp_mc / 1000;
 
 	*status = mt6358_gauge_get_status(fg, vbat_uv, iavg_ua);
 	ocv_uv = mt6358_gauge_compute_ocv_uv(fg, vbat_uv, iavg_ua);
-	*cap = mt6358_gauge_get_capacity(fg, *status, ocv_uv, temp_degc);
+	ocv_cap = mt6358_gauge_get_capacity(fg, *status, ocv_uv, temp_degc);
+	if (ocv_cap < 0)
+		return ocv_cap;
 
-	return (*cap < 0) ? *cap : 0;
+	if (info && info->charge_full_design_uah > 0)
+		full_uah = info->charge_full_design_uah;
+
+	guard(mutex)(&fg->soc_lock);
+
+	if (fg_ret || !full_uah) {
+		*cap = ocv_cap;
+		return 0;
+	}
+
+	if (!fg->soc_initialized) {
+		fg->base_charge_uah = div_s64((s64)ocv_cap * full_uah, 100);
+		fg->base_car_uah = car_uah;
+		fg->last_charge_uah = fg->base_charge_uah;
+		fg->soc_initialized = true;
+		*cap = ocv_cap;
+		return 0;
+	}
+
+	if (*status == POWER_SUPPLY_STATUS_FULL) {
+		fg->base_charge_uah = full_uah;
+		fg->base_car_uah = car_uah;
+		fg->last_charge_uah = full_uah;
+		*cap = 100;
+		return 0;
+	}
+
+	if (*status == POWER_SUPPLY_STATUS_DISCHARGING &&
+	    info->voltage_min_design_uv > 0 &&
+	    vbat_uv <= info->voltage_min_design_uv) {
+		fg->base_charge_uah = 0;
+		fg->base_car_uah = car_uah;
+		fg->last_charge_uah = 0;
+		*cap = 0;
+		return 0;
+	}
+
+	est_uah = clamp_t(s64,
+			  (s64)fg->base_charge_uah +
+			  ((s64)car_uah - fg->base_car_uah),
+			  0, full_uah);
+	cc_cap = div_s64(est_uah * 100 + full_uah / 2, full_uah);
+
+	if (fg->last_cap >= 0) {
+		if (*status == POWER_SUPPLY_STATUS_CHARGING &&
+		    cc_cap < fg->last_cap)
+			cc_cap = fg->last_cap;
+		else if (*status == POWER_SUPPLY_STATUS_DISCHARGING &&
+			 cc_cap > fg->last_cap)
+			cc_cap = fg->last_cap;
+	}
+
+	fg->last_charge_uah = (int)est_uah;
+	*cap = clamp(cc_cap, 0, 100);
+	return 0;
 }
 
 static void mt6358_gauge_poll_work(struct work_struct *work)
@@ -472,6 +536,10 @@ static int mt6358_gauge_probe(struct platform_device *pdev)
 				     "invalid shunt-resistor-micro-ohms\n");
 
 	ret = devm_mutex_init(dev, &fg->fg_lock);
+	if (ret)
+		return ret;
+
+	ret = devm_mutex_init(dev, &fg->soc_lock);
 	if (ret)
 		return ret;
 
