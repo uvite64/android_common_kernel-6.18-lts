@@ -37,6 +37,7 @@ enum bq25890_chip_version {
 	BQ25892,
 	BQ25895,
 	BQ25896,
+	SC8950,
 };
 
 static const char *const bq25890_chip_name[] = {
@@ -44,6 +45,7 @@ static const char *const bq25890_chip_name[] = {
 	"BQ25892",
 	"BQ25895",
 	"BQ25896",
+	"SC8950",
 };
 
 enum bq25890_fields {
@@ -452,6 +454,14 @@ static bool bq25890_is_adc_property(enum power_supply_property psp)
 	}
 }
 
+static int bq25890_set_adc_rate(struct bq25890_device *bq, bool enable)
+{
+	if (bq->chip_version == SC8950)
+		return 0;
+
+	return bq25890_field_write(bq, F_CONV_RATE, enable);
+}
+
 static irqreturn_t __bq25890_handle_irq(struct bq25890_device *bq);
 
 static int bq25890_get_vbus_voltage(struct bq25890_device *bq)
@@ -493,6 +503,9 @@ static int bq25890_power_supply_get_property(struct power_supply *psy,
 	struct bq25890_device *bq = power_supply_get_drvdata(psy);
 	struct bq25890_state state;
 	int ret;
+
+	if (bq->chip_version == SC8950 && bq25890_is_adc_property(psp))
+		return -ENODATA;
 
 	bq25890_update_state(bq, psp, &state);
 
@@ -844,7 +857,7 @@ static irqreturn_t __bq25890_handle_irq(struct bq25890_device *bq)
 	new_adc_conv_rate = new_state.online && !new_state.hiz;
 
 	if (new_adc_conv_rate != adc_conv_rate) {
-		ret = bq25890_field_write(bq, F_CONV_RATE, new_adc_conv_rate);
+		ret = bq25890_set_adc_rate(bq, new_adc_conv_rate);
 		if (ret < 0)
 			goto error;
 	}
@@ -978,7 +991,7 @@ static int bq25890_hw_init(struct bq25890_device *bq)
 	}
 
 	/* Configure ADC for continuous conversions when charging */
-	ret = bq25890_field_write(bq, F_CONV_RATE, bq->state.online && !bq->state.hiz);
+	ret = bq25890_set_adc_rate(bq, bq->state.online && !bq->state.hiz);
 	if (ret < 0) {
 		dev_dbg(bq->dev, "Config ADC failed %d\n", ret);
 		return ret;
@@ -1035,6 +1048,12 @@ static int bq25890_power_supply_init(struct bq25890_device *bq)
 	snprintf(bq->name, sizeof(bq->name), "bq25890-charger-%d", bq->id);
 	bq->desc = bq25890_power_supply_desc;
 	bq->desc.name = bq->name;
+
+	if (bq->chip_version == SC8950) {
+		while (bq->desc.num_properties &&
+		       bq25890_is_adc_property(bq->desc.properties[bq->desc.num_properties - 1]))
+			bq->desc.num_properties--;
+	}
 
 	psy_cfg.supplied_to = bq25890_charger_supplied_to;
 	psy_cfg.num_supplicants = ARRAY_SIZE(bq25890_charger_supplied_to);
@@ -1198,6 +1217,15 @@ static int bq25890_vbus_is_enabled(struct regulator_dev *rdev)
 static int bq25890_vbus_get_voltage(struct regulator_dev *rdev)
 {
 	struct bq25890_device *bq = rdev_get_drvdata(rdev);
+	int ret;
+
+	if (bq->chip_version == SC8950) {
+		ret = bq25890_field_read(bq, F_BOOSTV);
+		if (ret < 0)
+			return ret;
+
+		return bq25890_find_val(ret, TBL_BOOSTV);
+	}
 
 	return bq25890_get_vbus_voltage(bq);
 }
@@ -1297,8 +1325,11 @@ static int bq25890_get_chip_version(struct bq25890_device *bq)
 
 	switch (id) {
 	case BQ25890_ID:
-	case SC8950_ID:
 		bq->chip_version = BQ25890;
+		break;
+
+	case SC8950_ID:
+		bq->chip_version = SC8950;
 		break;
 
 	/* BQ25892 and BQ25896 share same ID 0 */
@@ -1597,7 +1628,7 @@ static int bq25890_suspend(struct device *dev)
 	 * If charger is removed, while in suspend, make sure ADC is diabled
 	 * since it consumes slightly more power.
 	 */
-	return bq25890_field_write(bq, F_CONV_RATE, 0);
+	return bq25890_set_adc_rate(bq, false);
 }
 
 static int bq25890_resume(struct device *dev)
@@ -1613,7 +1644,7 @@ static int bq25890_resume(struct device *dev)
 
 	/* Re-enable ADC only if charger is plugged in. */
 	if (bq->state.online) {
-		ret = bq25890_field_write(bq, F_CONV_RATE, 1);
+		ret = bq25890_set_adc_rate(bq, true);
 		if (ret < 0)
 			goto unlock;
 	}
