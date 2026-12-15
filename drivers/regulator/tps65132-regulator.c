@@ -22,6 +22,7 @@
 #include <linux/gpio/consumer.h>
 #include <linux/i2c.h>
 #include <linux/module.h>
+#include <linux/of.h>
 #include <linux/regmap.h>
 #include <linux/regulator/driver.h>
 #include <linux/regulator/machine.h>
@@ -148,6 +149,37 @@ static int tps65132_of_parse_cb(struct device_node *np,
 		return 0;
 	}
 
+	ret = gpiod_get_value_cansleep(rpdata->en_gpiod);
+	if (ret > 0)
+		rpdata->ena_gpio_state = 1;
+
+	if (!rpdata->ena_gpio_state &&
+	    (of_property_read_bool(np, "regulator-boot-on") ||
+	     of_property_read_bool(np, "regulator-always-on"))) {
+		ret = gpiod_direction_output(rpdata->en_gpiod, 1);
+		if (ret < 0)
+			return ret;
+		rpdata->ena_gpio_state = 1;
+		usleep_range(10000, 12000);
+	}
+
+	if (desc->id == TPS65132_REGULATOR_ID_VPOS && rpdata->ena_gpio_state) {
+		unsigned int val;
+		int tries;
+
+		for (tries = 0; tries < 5; tries++) {
+			ret = regmap_read(config->regmap, TPS65132_REG_VPOS, &val);
+			if (ret == 0)
+				break;
+			if (ret != -ENXIO && ret != -ETIMEDOUT)
+				break;
+			usleep_range(10000, 12000);
+		}
+		if (ret < 0)
+			dev_err(tps->dev, "I2C wake probe failed after %d tries: %d\n",
+				tries, ret);
+	}
+
 	rpdata->act_dis_gpiod = devm_fwnode_gpiod_get(tps->dev,
 						      of_fwnode_handle(np),
 						      "active-discharge",
@@ -243,6 +275,8 @@ static int tps65132_probe(struct i2c_client *client)
 
 	i2c_set_clientdata(client, tps);
 	tps->dev = dev;
+
+	usleep_range(10000, 12000);
 
 	for (id = 0; id < TPS65132_MAX_REGULATORS; ++id) {
 		config.regmap = rmap;
