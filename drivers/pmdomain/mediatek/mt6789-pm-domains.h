@@ -79,7 +79,7 @@ static const struct scpsys_domain_data scpsys_domain_data_mt6789[] = {
 		.pwr_sta2nd_offs = 0x170,
 		.sram_pdn_bits = BIT(8),
 		.sram_pdn_ack_bits = BIT(12),
-		.caps = MTK_SCPD_KEEP_DEFAULT_OFF | MTK_SCPD_DOMAIN_SUPPLY,
+		.caps = MTK_SCPD_ALWAYS_ON | MTK_SCPD_DOMAIN_SUPPLY,
 	},
 	[MT6789_POWER_DOMAIN_MFG1] = {
 		.name = "mfg1",
@@ -99,7 +99,7 @@ static const struct scpsys_domain_data scpsys_domain_data_mt6789[] = {
 			BUS_PROT_WR_IGN(INFRA, MT6789_TOP_AXI_PROT_EN_2_MFG1_2ND,
 					0x0714, 0x0718, 0x0724),
 		},
-		.caps = MTK_SCPD_KEEP_DEFAULT_OFF,
+		.caps = MTK_SCPD_ALWAYS_ON,
 	},
 	[MT6789_POWER_DOMAIN_MFG2] = {
 		.name = "mfg2",
