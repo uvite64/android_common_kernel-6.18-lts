@@ -467,20 +467,32 @@ static int panfrost_device_runtime_suspend(struct device *dev)
 	return 0;
 }
 
+static bool panfrost_suspend_opp(struct panfrost_device *pfdev)
+{
+	return pfdev->pfdevfreq.opp_of_table_added &&
+	       (pfdev->comp->pm_features & BIT(GPU_PM_VREG_OFF));
+}
+
 static int panfrost_device_resume(struct device *dev)
 {
 	struct panfrost_device *pfdev = dev_get_drvdata(dev);
 	int ret;
 
-	if (pfdev->comp->pm_features & BIT(GPU_PM_VREG_OFF)) {
-		unsigned long freq = pfdev->pfdevfreq.fast_rate;
+	if (panfrost_suspend_opp(pfdev)) {
+		unsigned long freq = pfdev->pfdevfreq.current_frequency;
 		struct dev_pm_opp *opp;
 
-		opp = dev_pm_opp_find_freq_ceil(dev, &freq);
+		opp = devfreq_recommended_opp(dev, &freq, DEVFREQ_FLAG_LEAST_UPPER_BOUND);
 		if (IS_ERR(opp))
 			return PTR_ERR(opp);
-		dev_pm_opp_set_opp(dev, opp);
+
+		ret = dev_pm_opp_set_opp(dev, opp);
 		dev_pm_opp_put(opp);
+		if (ret) {
+			dev_err(dev, "Failed to restore GPU OPP at %lu Hz: %d\n", freq, ret);
+			return ret;
+		}
+		pfdev->pfdevfreq.current_frequency = freq;
 	}
 
 	if (pfdev->comp->pm_features & BIT(GPU_PM_CLK_DIS)) {
@@ -508,7 +520,7 @@ err_bus_clk:
 	if (pfdev->comp->pm_features & BIT(GPU_PM_CLK_DIS))
 		clk_disable(pfdev->clock);
 err_clk:
-	if (pfdev->comp->pm_features & BIT(GPU_PM_VREG_OFF))
+	if (panfrost_suspend_opp(pfdev))
 		dev_pm_opp_set_opp(dev, NULL);
 	return ret;
 }
@@ -529,7 +541,7 @@ static int panfrost_device_suspend(struct device *dev)
 		clk_disable(pfdev->clock);
 	}
 
-	if (pfdev->comp->pm_features & BIT(GPU_PM_VREG_OFF))
+	if (panfrost_suspend_opp(pfdev))
 		dev_pm_opp_set_opp(dev, NULL);
 
 	return 0;
