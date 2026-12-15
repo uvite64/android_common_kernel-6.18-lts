@@ -36,9 +36,6 @@
 #define MT6358_BATON_ANA_MON0		0x0e0a
 #define MT6358_AD_BATON_UNDET		BIT(1)
 
-#define MT6358_BATADC_BITS		15
-#define MT6358_BATADC_DEFAULT_SCALE_MV	5400
-
 /* FGADC LSBs normalized to 10 mOhm (10000 uOhm) reference shunt */
 #define MT6358_DEFAULT_SHUNT_UOHM	10000
 #define MT6358_FG_CURR_LSB_UA_UOHM	3814700LL
@@ -69,34 +66,7 @@ struct mt6358_gauge {
 
 static int mt6358_gauge_read_vbat_uv(struct mt6358_gauge *fg, int *vbat_uv)
 {
-	int raw, scale, scale2, scale_type, ret;
-	s64 scale_div = 1;
-
-	ret = iio_read_channel_raw(fg->vbat_chan, &raw);
-	if (ret < 0)
-		return ret;
-
-	/*
-	 * mt6359-auxadc reports full-scale millivolts in IIO_CHAN_INFO_SCALE
-	 * for the 15-bit BATADC reading rather than per-LSB millivolts.
-	 */
-	scale_type = iio_read_channel_scale(fg->vbat_chan, &scale, &scale2);
-	switch (scale_type) {
-	case IIO_VAL_INT:
-		break;
-	case IIO_VAL_FRACTIONAL:
-		if (scale2 <= 0)
-			return -EINVAL;
-		scale_div = scale2;
-		break;
-	default:
-		scale = MT6358_BATADC_DEFAULT_SCALE_MV;
-		break;
-	}
-
-	*vbat_uv = div_s64((s64)raw * scale * 1000,
-			   scale_div << MT6358_BATADC_BITS);
-	return 0;
+	return iio_read_channel_processed_scale(fg->vbat_chan, vbat_uv, 1000);
 }
 
 static void mt6358_gauge_fg_unlatch(struct mt6358_gauge *fg)
