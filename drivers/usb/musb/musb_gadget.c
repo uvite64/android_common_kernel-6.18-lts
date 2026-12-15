@@ -1598,6 +1598,9 @@ static void musb_pullup(struct musb *musb, int is_on)
 {
 	u8 power;
 
+	if (is_on && is_host_active(musb))
+		return;
+
 	power = musb_readb(musb->mregs, MUSB_POWER);
 	if (is_on)
 		power |= MUSB_POWER_SOFTCONN;
@@ -1843,6 +1846,14 @@ static int musb_gadget_start(struct usb_gadget *g,
 	musb->gadget_driver = driver;
 
 	spin_lock_irqsave(&musb->lock, flags);
+	if (is_host_active(musb)) {
+		if (musb->xceiv)
+			otg_set_peripheral(musb->xceiv->otg, &musb->g);
+		spin_unlock_irqrestore(&musb->lock, flags);
+		pm_runtime_put_autosuspend(musb->controller);
+		return 0;
+	}
+
 	musb->is_active = 1;
 
 	if (musb->xceiv)
@@ -1890,6 +1901,16 @@ static int musb_gadget_stop(struct usb_gadget *g)
 	 */
 
 	spin_lock_irqsave(&musb->lock, flags);
+
+	if (is_host_active(musb)) {
+		if (musb->xceiv)
+			otg_set_peripheral(musb->xceiv->otg, NULL);
+		musb->gadget_driver = NULL;
+		spin_unlock_irqrestore(&musb->lock, flags);
+		usb_gadget_set_state(g, USB_STATE_NOTATTACHED);
+		pm_runtime_put_autosuspend(musb->controller);
+		return 0;
+	}
 
 	musb_hnp_stop(musb);
 
