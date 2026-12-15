@@ -153,6 +153,33 @@ config IRQ_KUNIT_TEST
 
 	  If unsure, say N.
 
+config IRQ_SBALANCE
+	bool "SBalance IRQ balancer"
+	depends on SMP
+	help
+	  A simple in-kernel IRQ balancer that migrates heavy IRQs across CPUs
+	  proportionally to each CPU's current capacity.
+
+if IRQ_SBALANCE
+config IRQ_SBALANCE_POLL_MSEC
+	int "Polling interval in milliseconds"
+	default 3000
+	help
+	  Perform IRQ balancing every X milliseconds.
+
+config IRQ_SBALANCE_THRESH
+	int "Balance threshold in number of interrupts"
+	default 1024
+	help
+	  Minimum scaled interrupt gap between heaviest and least-heavy CPUs
+	  required before migrating IRQs.
+
+config SBALANCE_EXCLUDE_CPUS
+	string "CPUs to exclude from balancing"
+	help
+	  Comma-separated list of CPUs to exclude from IRQ balancing.
+endif
+
 endmenu
 
 config GENERIC_IRQ_MULTI_HANDLER
