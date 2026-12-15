@@ -12,6 +12,8 @@
 
 #include "clk-mtk.h"
 #include "clk-pll.h"
+#include "clk-fhctl.h"
+#include "clk-pllfh.h"
 
 #define AP_PLL_CON3		0x00c
 #define APLL1_TUNER_CON0	0x040
@@ -156,17 +158,76 @@ static const struct mtk_pll_data plls[] = {
 	    USBPLL_CON0, 24, 0, 0, 0, USBPLL_CON0, 0, 22),
 };
 
+enum fh_pll_id {
+	FH_ARMPLL_LL,
+	FH_ARMPLL_BL,
+	FH_RESERVE2,
+	FH_RESERVE3,
+	FH_NPUPLL,
+	FH_CCIPLL,
+	FH_MFGPLL,
+	FH_RESERVE7,
+	FH_MPLL,
+	FH_MMPLL,
+	FH_MAINPLL,
+	FH_MSDCPLL,
+	FH_RESERVE11,
+	FH_RESERVE12,
+	FH_TVDPLL,
+	FH_NR_FH,
+};
+
+#define FH(_pllid, _fhid, _offset) {					\
+		.data = {						\
+			.pll_id = _pllid,				\
+			.fh_id = _fhid,					\
+			.fh_ver = FHCTL_PLLFH_V2,			\
+			.fhx_offset = _offset,				\
+			.dds_mask = GENMASK(21, 0),			\
+			.slope0_value = 0x6003c97,			\
+			.slope1_value = 0x6003c97,			\
+			.sfstrx_en = BIT(2),				\
+			.frddsx_en = BIT(1),				\
+			.fhctlx_en = BIT(0),				\
+			.tgl_org = BIT(31),				\
+			.dvfs_tri = BIT(31),				\
+			.pcwchg = BIT(31),				\
+			.dt_val = 0x0,					\
+			.df_val = 0x9,					\
+			.updnlmt_shft = 16,				\
+			.msk_frddsx_dys = GENMASK(23, 20),		\
+			.msk_frddsx_dts = GENMASK(19, 16),		\
+		},							\
+	}
+
+static struct mtk_pllfh_data pllfhs[] = {
+	FH(CLK_APMIXED_ARMPLL_LL, FH_ARMPLL_LL, 0x003c),
+	FH(CLK_APMIXED_ARMPLL_BL0, FH_ARMPLL_BL, 0x0050),
+	FH(CLK_APMIXED_NPUPLL, FH_NPUPLL, 0x008c),
+	FH(CLK_APMIXED_CCIPLL, FH_CCIPLL, 0x00a0),
+	FH(CLK_APMIXED_MFGPLL, FH_MFGPLL, 0x00b4),
+	FH(CLK_APMIXED_MPLL, FH_MPLL, 0x00dc),
+	FH(CLK_APMIXED_MMPLL, FH_MMPLL, 0x00f0),
+	FH(CLK_APMIXED_MAINPLL, FH_MAINPLL, 0x0104),
+	FH(CLK_APMIXED_MSDCPLL, FH_MSDCPLL, 0x0118),
+	FH(CLK_APMIXED_TVDPLL, FH_TVDPLL, 0x0154),
+};
+
 static int clk_mt6789_apmixed_probe(struct platform_device *pdev)
 {
 	struct clk_hw_onecell_data *clk_data;
 	struct device_node *node = pdev->dev.of_node;
+	const u8 *fhctl_node = "mediatek,mt6789-fhctl";
 	int r;
 
 	clk_data = mtk_alloc_clk_data(CLK_APMIXED_NR_CLK);
 	if (!clk_data)
 		return -ENOMEM;
 
-	r = mtk_clk_register_plls(&pdev->dev, plls, ARRAY_SIZE(plls), clk_data);
+	fhctl_parse_dt(fhctl_node, pllfhs, ARRAY_SIZE(pllfhs));
+
+	r = mtk_clk_register_pllfhs(&pdev->dev, plls, ARRAY_SIZE(plls),
+				    pllfhs, ARRAY_SIZE(pllfhs), clk_data);
 	if (r)
 		goto free_apmixed_data;
 
@@ -179,7 +240,8 @@ static int clk_mt6789_apmixed_probe(struct platform_device *pdev)
 	return 0;
 
 unregister_plls:
-	mtk_clk_unregister_plls(plls, ARRAY_SIZE(plls), clk_data);
+	mtk_clk_unregister_pllfhs(plls, ARRAY_SIZE(plls), pllfhs,
+				  ARRAY_SIZE(pllfhs), clk_data);
 free_apmixed_data:
 	mtk_free_clk_data(clk_data);
 	return r;
@@ -191,7 +253,8 @@ static void clk_mt6789_apmixed_remove(struct platform_device *pdev)
 	struct clk_hw_onecell_data *clk_data = platform_get_drvdata(pdev);
 
 	of_clk_del_provider(node);
-	mtk_clk_unregister_plls(plls, ARRAY_SIZE(plls), clk_data);
+	mtk_clk_unregister_pllfhs(plls, ARRAY_SIZE(plls), pllfhs,
+				  ARRAY_SIZE(pllfhs), clk_data);
 	mtk_free_clk_data(clk_data);
 }
 
