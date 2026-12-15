@@ -8,6 +8,7 @@
 #include <linux/input/mt.h>
 #include <linux/input/touchscreen.h>
 #include <linux/interrupt.h>
+#include <linux/irq.h>
 #include <linux/module.h>
 #include <linux/mutex.h>
 #include <linux/of.h>
@@ -381,11 +382,14 @@ static irqreturn_t ft8057s_irq(int irq, void *dev_id)
 	struct ft8057s_ts *ts = dev_id;
 	u8 buf[FT8057S_TOUCH_DATA_LEN];
 	u8 etype, fnum;
-	int i, ret;
+	u16 seen = 0;
+	int i, ret, active = 0;
 
 	ret = ft8057s_read(ts, 0x01, buf + 1, sizeof(buf) - 1);
-	if (ret)
+	if (ret) {
+		dev_warn_ratelimited(&ts->spi->dev, "touch read failed: %d\n", ret);
 		return IRQ_HANDLED;
+	}
 
 	if ((buf[1] == 0xEF && buf[2] == 0xEF && buf[3] == 0xEF && buf[4] == 0xEF) ||
 	    (buf[1] == 0xFF && buf[2] == 0xFF && buf[3] == 0xFF && buf[4] == 0xFF)) {
@@ -397,6 +401,34 @@ static irqreturn_t ft8057s_irq(int irq, void *dev_id)
 	etype = (buf[2] >> 4) & 0x0F;
 	fnum = buf[2] & 0x0F;
 	if (etype || fnum > FT8057S_MAX_POINTS)
+		return IRQ_HANDLED;
+
+	for (i = 0; i < FT8057S_MAX_POINTS; i++) {
+		size_t base = i * FT8057S_ONE_TCH_LEN;
+		u8 id = buf[5 + base] >> 4;
+		u8 flag = buf[3 + base] >> 6;
+		u32 x, y;
+
+		if (id >= FT8057S_MAX_POINTS)
+			break;
+		if (seen & BIT(id))
+			return IRQ_HANDLED;
+		seen |= BIT(id);
+
+		if (flag == 0 || flag == 2) {
+			x = ((u32)(buf[3 + base] & 0x0F) << 8) | buf[4 + base];
+			y = ((u32)(buf[5 + base] & 0x0F) << 8) | buf[6 + base];
+			if (ts->hires) {
+				x = (x << 3) | ((buf[7 + base] >> 4) & 0x07);
+				y = (y << 3) | (buf[7 + base] & 0x07);
+			}
+			if (x > ts->prop.max_x || y > ts->prop.max_y)
+				return IRQ_HANDLED;
+			active++;
+		}
+	}
+
+	if (active != fnum)
 		return IRQ_HANDLED;
 
 	for (i = 0; i < FT8057S_MAX_POINTS; i++) {
@@ -445,6 +477,7 @@ static int ft8057s_start_locked(struct ft8057s_ts *ts)
 	}
 
 	if (!ts->irq_enabled) {
+		irq_set_irqchip_state(ts->spi->irq, IRQCHIP_STATE_PENDING, false);
 		ts->irq_enabled = true;
 		enable_irq(ts->spi->irq);
 	}
