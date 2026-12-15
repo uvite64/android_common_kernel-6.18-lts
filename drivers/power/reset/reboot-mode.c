@@ -25,6 +25,7 @@ static unsigned int get_reboot_mode_magic(struct reboot_mode_driver *reboot,
 	const char *normal = "normal";
 	struct mode_info *info;
 	char cmd_[110];
+	char *comma;
 
 	if (!cmd)
 		cmd = normal;
@@ -44,6 +45,14 @@ static unsigned int get_reboot_mode_magic(struct reboot_mode_driver *reboot,
 	list_for_each_entry(info, &reboot->head, list)
 		if (!strcmp(info->mode, cmd_))
 			return info->magic;
+
+	comma = strchr(cmd, ',');
+	if (comma && strscpy(cmd_, cmd, sizeof(cmd_)) != -E2BIG) {
+		cmd_[comma - cmd] = '\0';
+		list_for_each_entry(info, &reboot->head, list)
+			if (!strcmp(info->mode, cmd_))
+				return info->magic;
+	}
 
 	return 0;
 }
