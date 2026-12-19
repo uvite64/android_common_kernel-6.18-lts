@@ -1,0 +1,67 @@
+# SPDX-License-Identifier: (GPL-2.0-only OR BSD-2-Clause)
+%YAML 1.2
+---
+$id: http://devicetree.org/schemas/soc/mediatek/mediatek,mt6789-consys.yaml#
+$schema: http://devicetree.org/meta-schemas/core.yaml#
+
+title: MediaTek MT6789 Integrated CONNSYS Connectivity Subsystem
+
+maintainers:
+  - Matthias Brugger <matthias.bgg@gmail.com>
+  - AngeloGioacchino Del Regno <angelogioacchino.delregno@collabora.com>
+
+properties:
+  compatible:
+    const: mediatek,mt6789-consys
+
+  "#thermal-sensor-cells":
+    const: 0
+
+  reg:
+    minItems: 12
+    maxItems: 12
+
+  interrupts:
+    minItems: 3
+    maxItems: 3
+
+  power-domains:
+    maxItems: 1
+
+  clocks:
+    maxItems: 1
+
+  clock-names:
+    const: ccif
+
+  pmic:
+    $ref: /schemas/types.yaml#/definitions/phandle
+
+  vcn18-supply: true
+  vcn28-supply: true
+  vcn33_bt-supply: true
+  vcn33_wifi-supply: true
+
+  emi-addr:
+    $ref: /schemas/types.yaml#/definitions/uint32
+
+  emi-size:
+    $ref: /schemas/types.yaml#/definitions/uint32
+
+  emi-alignment:
+    $ref: /schemas/types.yaml#/definitions/uint32
+
+  emi-max-addr:
+    $ref: /schemas/types.yaml#/definitions/uint32
+
+required:
+  - compatible
+  - reg
+  - interrupts
+  - power-domains
+  - clocks
+  - clock-names
+
+additionalProperties: false
+
+examples:

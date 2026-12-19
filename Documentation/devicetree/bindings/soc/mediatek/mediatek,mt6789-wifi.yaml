@@ -1,0 +1,54 @@
+# SPDX-License-Identifier: (GPL-2.0-only OR BSD-2-Clause)
+%YAML 1.2
+---
+$id: http://devicetree.org/schemas/soc/mediatek/mediatek,mt6789-wifi.yaml#
+$schema: http://devicetree.org/meta-schemas/core.yaml#
+
+title: MediaTek MT6789 CONNSYS HIF-AXI Wi-Fi Controller
+
+maintainers:
+  - Matthias Brugger <matthias.bgg@gmail.com>
+  - AngeloGioacchino Del Regno <angelogioacchino.delregno@collabora.com>
+
+properties:
+  compatible:
+    const: mediatek,wifi
+
+  reg:
+    maxItems: 1
+
+  interrupts:
+    maxItems: 1
+
+  memory-region:
+    maxItems: 1
+
+  emi-addr:
+    $ref: /schemas/types.yaml#/definitions/uint32
+
+  emi-size:
+    $ref: /schemas/types.yaml#/definitions/uint32
+
+  emi-alignment:
+    $ref: /schemas/types.yaml#/definitions/uint32
+
+  emi-max-addr:
+    $ref: /schemas/types.yaml#/definitions/uint32
+
+required:
+  - compatible
+  - reg
+  - interrupts
+
+additionalProperties: false
+
+examples:
+  - |
+    #include <dt-bindings/interrupt-controller/arm-gic.h>
+    wifi@18000000 {
+        compatible = "mediatek,wifi";
+        reg = <0x18000000 0x100000>;
+        interrupts = <GIC_SPI 409 IRQ_TYPE_LEVEL_HIGH>;
+        memory-region = <&wifi_dma_mem>;
+        emi-addr = <0x00>;
+        emi-size = <0x600000>;
