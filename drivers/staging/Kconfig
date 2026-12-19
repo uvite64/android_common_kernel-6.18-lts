@@ -52,4 +52,6 @@ source "drivers/staging/gpib/Kconfig"
 
 source "drivers/staging/android/Kconfig"
 
+source "drivers/staging/mt6789-connsys/Kconfig"
+
 endif # STAGING

@@ -1,0 +1,5 @@
+TODO:
+- Replace the WMT/STP stack and the gen4m driver with a native driver
+  (mt76 style) for the CONNAC1x SoC Wi-Fi.
+- Drop the compat shims in include/linux/connsys_compat.h.
+- Talk to the PMIC through the regulator API only.

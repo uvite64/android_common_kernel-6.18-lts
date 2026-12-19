@@ -1,0 +1,14 @@
+# SPDX-License-Identifier: GPL-2.0
+config MTK_CONNSYS_MT6789
+	tristate "MediaTek MT6789 CONNSYS Wi-Fi and Bluetooth"
+	depends on ARCH_MEDIATEK || COMPILE_TEST
+	depends on CFG80211 && BT && m
+	select REGMAP
+	help
+	  The MediaTek vendor drivers for the CONNSYS block in the MT6789
+	  (Helio G99): BTIF, WMT, the gen4m Wi-Fi driver and an HCI driver
+	  that puts Bluetooth on the WMT STP channel. A user space helper
+	  powers the block on and loads the ROM patches.
+
+	  Builds btif_drv, connadp, wmt_drv, wmt_chrdev_wifi,
+	  wlan_drv_gen4m_6789 and hci_mtk_stp as modules.

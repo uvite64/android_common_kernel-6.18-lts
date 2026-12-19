@@ -16,3 +16,4 @@ obj-$(CONFIG_XIL_AXIS_FIFO)	+= axis-fifo/
 obj-$(CONFIG_GPIB)	 	+= gpib/
 
 obj-$(CONFIG_ASHMEM)		+= android/
+obj-$(CONFIG_MTK_CONNSYS_MT6789)	+= mt6789-connsys/
