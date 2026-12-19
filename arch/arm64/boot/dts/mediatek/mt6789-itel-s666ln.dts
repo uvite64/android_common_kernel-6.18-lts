@@ -76,10 +76,14 @@
 		};
 	};
 
-	/* U-Boot clamps gd->ram_size to 2G */
+	/*
+	 * The stock DT leaves the memory node for LK to fill in from the
+	 * detected DRAM; an old U-Boot 2 GiB clamp limited the kernel to a
+	 * fraction of the installed 12 GiB. Describe the full 12 GiB.
+	 */
 	memory@40000000 {
 		device_type = "memory";
-		reg = <0x0 0x40000000 0x0 0x80000000>;
+		reg = <0x0 0x40000000 0x0 0x300000000>;
 	};
 
 	reserved-memory {
