@@ -835,9 +835,22 @@ static void scp_register_one_iio(struct mtk_scp_hub *hub,
 	const char *iio_name;
 	int num_chans, ret;
 
+	u32 gain = info->gain;
+
+	dev_info(hub->dev, "SCP sensor: type=%u hw=%.16s vendor=%.16s gain=%u\n",
+		 info->sensor_type, info->name, info->vendor, info->gain);
+
+	/*
+	 * The firmware reports gain 0 for sensors whose calibration it has
+	 * not loaded yet; the samples are still in Android units (x1000).
+	 */
+	if (!gain)
+		gain = (info->sensor_type == SCP_SENSOR_LIGHT ||
+			info->sensor_type == SCP_SENSOR_PROXIMITY) ? 1 : 1000;
+
 	if (hub->num_sensors >= SCP_MAX_IIO_SENSORS ||
 	    info->sensor_type >= SCP_SENSOR_MAX_TYPE ||
-	    hub->by_type[info->sensor_type] || !info->gain)
+	    hub->by_type[info->sensor_type])
 		return;
 
 	switch (info->sensor_type) {
@@ -891,7 +904,7 @@ static void scp_register_one_iio(struct mtk_scp_hub *hub,
 	s->hub = hub;
 	s->indio_dev = indio_dev;
 	s->sensor_type = info->sensor_type;
-	s->gain = info->gain;
+	s->gain = gain;
 	strscpy(s->name, iio_name, sizeof(s->name));
 	mutex_init(&s->lock);
 	init_completion(&s->sample_done);
@@ -914,7 +927,7 @@ static void scp_register_one_iio(struct mtk_scp_hub *hub,
 
 	hub->sensors[hub->num_sensors++] = s;
 	dev_info(hub->dev, "registered %s (hw=%.16s vendor=%.16s gain=%u)\n",
-		 s->name, info->name, info->vendor, info->gain);
+		 s->name, info->name, info->vendor, gain);
 }
 
 static int scp_configure_share_mem(struct mtk_scp_hub *hub)
