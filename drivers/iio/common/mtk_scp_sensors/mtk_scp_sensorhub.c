@@ -725,6 +725,9 @@ static int scp_sensor_read_raw(struct iio_dev *indio_dev,
 		if (s->sensor_type == SCP_SENSOR_PROXIMITY)
 			/* SCP reports distance in cm (0=near, >0=far); IIO near = higher */
 			*val = (v == 0) ? 1 : 0;
+		else if (s->sensor_type == SCP_SENSOR_ACCEL)
+			/* SCP is +g up (Android); IIO ABI is -g up */
+			*val = -v;
 		else
 			*val = v;
 		return IIO_VAL_INT;
