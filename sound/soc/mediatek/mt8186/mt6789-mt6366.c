@@ -240,11 +240,28 @@ static const struct snd_soc_dapm_widget mt6789_mt6366_widgets[] = {
 	SND_SOC_DAPM_MIC("Headset Mic", NULL),
 };
 
+static int mt6789_mt6366_late_probe(struct snd_soc_card *card)
+{
+	struct property *prop;
+	const char *pin;
+	int ret;
+
+	/* Leave only the board's switchable endpoints off until selected. */
+	of_property_for_each_string(card->dev->of_node, "pin-switches", prop, pin) {
+		ret = snd_soc_dapm_disable_pin(snd_soc_card_to_dapm(card), pin);
+		if (ret)
+			return dev_err_probe(card->dev, ret, "cannot disable %s\n", pin);
+	}
+
+	return 0;
+}
+
 static struct snd_soc_card mt6789_mt6366_soc_card = {
 	.name = "mt6789-mt6366",
 	.owner = THIS_MODULE,
 	.dai_link = mt6789_mt6366_dai_links,
 	.num_links = ARRAY_SIZE(mt6789_mt6366_dai_links),
+	.late_probe = mt6789_mt6366_late_probe,
 	.dapm_widgets = mt6789_mt6366_widgets,
 	.num_dapm_widgets = ARRAY_SIZE(mt6789_mt6366_widgets),
 };
@@ -258,6 +275,10 @@ static int mt6789_mt6366_soc_probe(struct mtk_soc_card_data *soc_card_data,
 	ret = mt8186_afe_gpio_init(card->dev);
 	if (ret)
 		return dev_err_probe(card->dev, ret, "init AFE gpio error\n");
+
+	ret = snd_soc_of_parse_pin_switches(card, "pin-switches");
+	if (ret)
+		return dev_err_probe(card->dev, ret, "parse pin-switches error\n");
 
 	if (of_property_present(card->dev->of_node, "aux-devs")) {
 		ret = snd_soc_of_parse_aux_devs(card, "aux-devs");
