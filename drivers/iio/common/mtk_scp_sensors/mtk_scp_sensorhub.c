@@ -126,6 +126,7 @@ enum scp_shm_payload_type {
 #define SCP_SENSOR_GYRO		4
 #define SCP_SENSOR_LIGHT	5
 #define SCP_SENSOR_PROXIMITY	8
+#define SCP_SENSOR_GRAVITY	9
 #define SCP_SENSOR_MAX_TYPE	72
 
 #define SCP_ACTION_DATA		0
@@ -841,6 +842,18 @@ static void scp_register_one_iio(struct mtk_scp_hub *hub,
 
 	switch (info->sensor_type) {
 	case SCP_SENSOR_ACCEL:
+		chans = scp_accel_chans;
+		num_chans = ARRAY_SIZE(scp_accel_chans);
+		iio_name = "mtk-scp-accel";
+		break;
+	case SCP_SENSOR_GRAVITY:
+		/*
+		 * This firmware fuses LSM6DSO data on the SCP and lists only the
+		 * virtual sensors. Gravity is the accelerometer low-passed to
+		 * m/s^2, which is what screen rotation needs.
+		 */
+		if (hub->by_type[SCP_SENSOR_ACCEL])
+			return;
 		chans = scp_accel_chans;
 		num_chans = ARRAY_SIZE(scp_accel_chans);
 		iio_name = "mtk-scp-accel";
