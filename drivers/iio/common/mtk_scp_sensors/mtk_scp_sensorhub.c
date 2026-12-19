@@ -62,6 +62,7 @@
 
 /* MT6789 mbox1..3 pin bit indices and byte offsets (is64d=1 table) */
 #define MBOX1_RECV_READY0_BIT		BIT(15)
+#define MBOX1_RECV_READY0_ALT_BIT	BIT(18)
 #define MBOX1_RECV_READY0_OFF		0x0078
 
 #define MBOX2_SEND_CTRL_BIT		BIT(0)
@@ -275,6 +276,9 @@ struct mtk_scp_hub {
 	struct work_struct data_work;
 
 	bool ready;
+	u32 mbox1_irq_seen;
+	u32 mbox2_irq_seen;
+	u32 mbox3_irq_seen;
 	struct iio_mount_matrix mount_matrix;
 	struct mtk_scp_sensor *sensors[SCP_MAX_IIO_SENSORS];
 	unsigned int num_sensors;
@@ -547,7 +551,8 @@ static irqreturn_t scp_mbox1_isr(int irq, void *data)
 	struct mtk_scp_hub *hub = data;
 	u32 status = readl(hub->mbox1_base + MBOX_CLR_IRQ_OFF);
 
-	if (status & MBOX1_RECV_READY0_BIT)
+	hub->mbox1_irq_seen |= status;
+	if (status & (MBOX1_RECV_READY0_BIT | MBOX1_RECV_READY0_ALT_BIT))
 		complete(&hub->scp_ready_done);
 
 	writel(1, hub->cfg_base + SCP_TO_SPM_REG);
@@ -562,6 +567,8 @@ static irqreturn_t scp_mbox2_isr(int irq, void *data)
 	struct mtk_scp_hub *hub = data;
 	u32 status = readl(hub->mbox2_base + MBOX_CLR_IRQ_OFF);
 	unsigned long flags;
+
+	hub->mbox2_irq_seen |= status;
 
 	if (status & MBOX2_RECV_CTRL_BIT) {
 		struct scp_sens_ack ack;
@@ -616,6 +623,7 @@ static irqreturn_t scp_mbox3_isr(int irq, void *data)
 	struct mtk_scp_hub *hub = data;
 	u32 status = readl(hub->mbox3_base + MBOX_CLR_IRQ_OFF);
 
+	hub->mbox3_irq_seen |= status;
 	if (status & MBOX3_RECV_READY1_BIT)
 		complete(&hub->scp_ready_done);
 
@@ -990,7 +998,12 @@ static void scp_init_work_fn(struct work_struct *work)
 
 	if (!wait_for_completion_timeout(&hub->scp_ready_done,
 					 msecs_to_jiffies(5000))) {
-		dev_warn(hub->dev, "SCP RV55 boot ready timeout (firmware preloaded by bootloader?)\n");
+		dev_warn(hub->dev,
+			 "SCP RV55 boot ready timeout (smc=0x%lx mbox1=0x%x/0x%x mbox3=0x%x/0x%x)\n",
+			 res.a0, hub->mbox1_irq_seen,
+			 readl(hub->mbox1_base + MBOX_CLR_IRQ_OFF),
+			 hub->mbox3_irq_seen,
+			 readl(hub->mbox3_base + MBOX_CLR_IRQ_OFF));
 		scp_dvfs_req(SCP_REQ_RELEASE);
 		return;
 	}
@@ -1014,7 +1027,10 @@ static void scp_init_work_fn(struct work_struct *work)
 
 	if (!wait_for_completion_timeout(&hub->sens_ready_done,
 					 msecs_to_jiffies(10000))) {
-		dev_warn(hub->dev, "SCP sensorhub ready handshake timeout\n");
+		dev_warn(hub->dev,
+			 "SCP sensorhub ready handshake timeout (mbox2=0x%x/0x%x)\n",
+			 hub->mbox2_irq_seen,
+			 readl(hub->mbox2_base + MBOX_CLR_IRQ_OFF));
 		return;
 	}
 
