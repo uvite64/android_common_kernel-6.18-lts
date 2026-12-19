@@ -312,8 +312,6 @@
 			interrupts = <GIC_SPI 110 IRQ_TYPE_EDGE_RISING>;
 			interrupt-names = "md-wdt";
 			power-domains = <&spm MT6789_POWER_DOMAIN_MD>;
-			io-channels = <&auxadc 2>;
-			io-channel-names = "md";
 			mediatek,ccif = <&ccif0>;
 			mediatek,ccif-scp = <&ccif2>;
 			mediatek,dpmaif = <&dpmaif>;

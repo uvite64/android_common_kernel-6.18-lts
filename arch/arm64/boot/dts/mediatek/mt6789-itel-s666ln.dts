@@ -383,6 +383,14 @@
 	status = "okay";
 };
 
+&consys {
+	/*
+	 * The modem's CONSYS shared memory, which the stock CCCI reports and
+	 * the CONNSYS firmware expects mapped. LK places it at the C smem user 22.
+	 */
+	md-direct-path = <0x8d600000 0x40000>;
+};
+
 &modem {
 	memory-region = <&md_nc_smem>, <&md_c_smem>, <&ccci_tag_mem>,
 			<&md_mem0>, <&md_mem1>, <&md_mem2>, <&md_mem3>;
@@ -391,13 +399,28 @@
 	vmodem-supply = <&mt6366_vmodem_reg>;
 	vsram-supply = <&mt6366_vsram_core_reg>;
 	mediatek,md-gpio-names = "GPIO_SIM1_HOT_PLUG",
-				 "GPIO_SIM1_SCLK", "GPIO_SIM1_SRST",
-				 "GPIO_SIM1_SIO", "GPIO_SIM2_SCLK",
-				 "GPIO_SIM2_SRST", "GPIO_SIM2_SIO";
-	mediatek,md-gpio-pins = <23 77 78 79 80 81 82>;
-	mediatek,sim-eint-names = "MD1_SIM1_HOT_PLUG_EINT";
-	mediatek,sim-eints = <0 10000 0 0 0 0 1>;
+				 "GPIO_SIM1_SCLK", "GPIO_SIM1_SRST", "GPIO_SIM1_SIO",
+				 "GPIO_SIM2_SCLK", "GPIO_SIM2_SRST", "GPIO_SIM2_SIO";
+	mediatek,md-gpios = <23 77 78 79 80 81 82>;
+	io-channels = <&pmic_adc MT6358_AUXADC_VCDT>;
+	io-channel-names = "board-id";
+	/* AUXADC_VCDT in the MediaTek numbering, as stock reports it */
+	mediatek,md-adc-channel = <2>;
+	/* ccci_fsm_scp of the S666LN stock: SMC 0xc2000505, sub-command 13 */
+	mediatek,scp-clk-set-done-smc = <13>;
+	pinctrl-names = "default";
+	pinctrl-0 = <&modem_pins>;
 	status = "okay";
+
+	/* SIM2 has no hot-plug detect */
+	sim1-hot-plug {
+		mediatek,eint = <0>;
+		mediatek,eint-type = <IRQ_TYPE_LEVEL_LOW>;
+		debounce-delay-ms = <10>;
+		mediatek,socket-type = <0>;
+		mediatek,dedicated = <0>;
+		mediatek,src-pin = <1>;
+	};
 };
 
 &pmic {
@@ -413,6 +436,75 @@
 };
 
 &pio {
+	/* As the S666LN stock gpio_init_default leaves them: the SIMs and the RF front end */
+	modem_pins: modem-pins {
+		pins-sim-clk-rst {
+			pinmux = <PINMUX_GPIO77__FUNC_MD1_SIM1_SCLK>,
+				 <PINMUX_GPIO78__FUNC_MD1_SIM1_SRST>,
+				 <PINMUX_GPIO80__FUNC_MD1_SIM2_SCLK>,
+				 <PINMUX_GPIO81__FUNC_MD1_SIM2_SRST>;
+			bias-disable;
+		};
+
+		pins-sim-io {
+			pinmux = <PINMUX_GPIO79__FUNC_MD1_SIM1_SIO>,
+				 <PINMUX_GPIO82__FUNC_MD1_SIM2_SIO>;
+			bias-pull-up = <MTK_PUPD_SET_R1R0_10>;
+		};
+
+		pins-sim-hot-plug {
+			pinmux = <PINMUX_GPIO23__FUNC_MD_INT1_C2K_UIM0_HOT_PLUG>;
+			bias-pull-up;
+		};
+
+		pins-rf-pull-down {
+			pinmux = <PINMUX_GPIO27__FUNC_ANT_SEL2>,
+				 <PINMUX_GPIO86__FUNC_BPI_BUS0>,
+				 <PINMUX_GPIO87__FUNC_BPI_BUS1>,
+				 <PINMUX_GPIO88__FUNC_BPI_BUS2>,
+				 <PINMUX_GPIO89__FUNC_BPI_BUS3>,
+				 <PINMUX_GPIO90__FUNC_BPI_BUS4>,
+				 <PINMUX_GPIO91__FUNC_BPI_BUS5>,
+				 <PINMUX_GPIO92__FUNC_BPI_BUS6>,
+				 <PINMUX_GPIO93__FUNC_BPI_BUS7>,
+				 <PINMUX_GPIO94__FUNC_BPI_BUS8>,
+				 <PINMUX_GPIO95__FUNC_BPI_BUS9>,
+				 <PINMUX_GPIO96__FUNC_BPI_BUS10>,
+				 <PINMUX_GPIO97__FUNC_BPI_BUS11>,
+				 <PINMUX_GPIO98__FUNC_BPI_BUS12>,
+				 <PINMUX_GPIO99__FUNC_BPI_BUS13>,
+				 <PINMUX_GPIO100__FUNC_BPI_BUS14>,
+				 <PINMUX_GPIO101__FUNC_BPI_BUS15>,
+				 <PINMUX_GPIO102__FUNC_BPI_BUS16>,
+				 <PINMUX_GPIO103__FUNC_BPI_BUS17_PA_VM0>,
+				 <PINMUX_GPIO105__FUNC_BPI_BUS19_OLAT0>,
+				 <PINMUX_GPIO106__FUNC_BPI_BUS20_OLAT1>,
+				 <PINMUX_GPIO107__FUNC_BPI_BUS21_OLAT2>,
+				 <PINMUX_GPIO108__FUNC_BPI_BUS22_OLAT3>,
+				 <PINMUX_GPIO109__FUNC_BPI_BUS23_ANT0>,
+				 <PINMUX_GPIO110__FUNC_BPI_BUS24_ANT1>,
+				 <PINMUX_GPIO113__FUNC_MIPI0_SDATA>,
+				 <PINMUX_GPIO115__FUNC_MIPI1_SDATA>,
+				 <PINMUX_GPIO117__FUNC_MIPI2_SDATA>,
+				 <PINMUX_GPIO119__FUNC_MIPI3_SDATA>,
+				 <PINMUX_GPIO124__FUNC_RFIC0_BSI_D0>,
+				 <PINMUX_GPIO125__FUNC_RFIC0_BSI_D1>;
+			bias-pull-down;
+		};
+
+		pins-rf-no-pull {
+			pinmux = <PINMUX_GPIO104__FUNC_BPI_BUS18_PA_VM1>,
+				 <PINMUX_GPIO111__FUNC_BPI_BUS25_ANT2>,
+				 <PINMUX_GPIO112__FUNC_MIPI0_SCLK>,
+				 <PINMUX_GPIO114__FUNC_MIPI1_SCLK>,
+				 <PINMUX_GPIO116__FUNC_MIPI2_SCLK>,
+				 <PINMUX_GPIO118__FUNC_MIPI3_SCLK>,
+				 <PINMUX_GPIO122__FUNC_RFIC0_BSI_EN>,
+				 <PINMUX_GPIO123__FUNC_RFIC0_BSI_CK>;
+			bias-disable;
+		};
+	};
+
 	charger_irq_pins: charger-irq-pins {
 		pins-irq {
 			pinmux = <PINMUX_GPIO4__FUNC_GPIO4>;

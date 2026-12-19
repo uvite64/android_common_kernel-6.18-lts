@@ -388,6 +388,27 @@
 				regulator-always-on;
 			};
 
+			/*
+			 * RF rails. Stock lists them as fixed regulators and the modem's
+			 * RF/L1 likely needs them, but nothing in Linux asks for them,
+			 * so they stay off. Keep them on from boot, like vmodem.
+			 */
+			mt6366_vrf12_reg: vrf12 {
+				regulator-name = "vrf12";
+				regulator-min-microvolt = <1200000>;
+				regulator-max-microvolt = <1200000>;
+				regulator-enable-ramp-delay = <120>;
+				regulator-always-on;
+			};
+
+			mt6366_vrf18_reg: vrf18 {
+				regulator-name = "vrf18";
+				regulator-min-microvolt = <1800000>;
+				regulator-max-microvolt = <1800000>;
+				regulator-enable-ramp-delay = <120>;
+				regulator-always-on;
+			};
+
 			mt6366_vsram_core_reg: vsram-core {
 				regulator-name = "vsram_core";
 				regulator-min-microvolt = <500000>;
