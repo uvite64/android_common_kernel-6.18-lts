@@ -89,4 +89,20 @@ config MTK_SOCINFO
 	  information about the SoC to the userspace including the
 	  manufacturer name, marketing name and soc name.
 
+
+config MTK_CCCI_SOC
+	tristate "MediaTek MT6789 CCCI modem core"
+	depends on ARM64 && OF && HAVE_ARM_SMCCC
+	depends on ARCH_MEDIATEK || COMPILE_TEST
+	depends on IIO
+	select AUXILIARY_BUS
+	select MFD_SYSCON
+	help
+	  Boots the modem of the MediaTek MT6789 SoC through the secure
+	  monitor and runs the CCCI transport over CCIF and shared memory.
+	  The WWAN data path is in the MTK_CCCI driver.
+
+	  To compile this driver as a module, choose M here: the module will
+	  be called mtk-ccci-soc.
+
 endmenu
