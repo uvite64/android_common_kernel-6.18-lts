@@ -54,6 +54,17 @@ properties:
     maxItems: 1
     description: Phandle to the reserved SCP shared-memory DRAM region.
 
+  mediatek,scp-mem-sizes:
+    $ref: /schemas/types.yaml#/definitions/uint32-array
+    minItems: 13
+    maxItems: 32
+    description:
+      Sizes of the SCP firmware's reserved memory blocks in block id order,
+      as in its scp_mem_tbl. The firmware packs the blocks back to back from
+      the start of memory-region, which places the sensor hub buffers
+      (blocks 2 and 8 to 12). Without it, the layout of the MT6789 reference
+      firmware is assumed.
+
   mediatek,infracfg:
     $ref: /schemas/types.yaml#/definitions/phandle
     description: Phandle to the infracfg_ao syscon for SCP awake-lock IPC.
