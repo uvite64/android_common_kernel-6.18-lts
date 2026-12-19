@@ -73,11 +73,9 @@
 #define MBOX2_SEND_NOTIFY_OFF		0x0040
 #define MBOX2_SEND_NOTIFY_BYTES		28
 
-#define MBOX2_RECV_CTRL_BIT		BIT(13)
-#define MBOX2_RECV_CTRL_OFF		0x0068
-
-#define MBOX2_RECV_NOTIFY_BIT		BIT(14)
-#define MBOX2_RECV_NOTIFY_OFF		0x0070
+#define MBOX2_PIN_SLOT_BYTES		8
+#define MBOX2_DEF_RECV_CTRL_PIN		13
+#define MBOX2_DEF_RECV_NOTIFY_PIN	14
 
 #define MBOX3_RECV_READY1_BIT		BIT(15)
 
@@ -276,6 +274,10 @@ struct mtk_scp_hub {
 	struct work_struct data_work;
 
 	bool ready;
+	u32 mbox2_recv_ctrl_bit;
+	u32 mbox2_recv_ctrl_off;
+	u32 mbox2_recv_notify_bit;
+	u32 mbox2_recv_notify_off;
 	u32 mbox1_irq_seen;
 	u32 mbox2_irq_seen;
 	u32 mbox3_irq_seen;
@@ -570,10 +572,10 @@ static irqreturn_t scp_mbox2_isr(int irq, void *data)
 
 	hub->mbox2_irq_seen |= status;
 
-	if (status & MBOX2_RECV_CTRL_BIT) {
+	if (status & hub->mbox2_recv_ctrl_bit) {
 		struct scp_sens_ack ack;
 
-		mbox_read_words(&ack, hub->mbox2_base + MBOX2_RECV_CTRL_OFF,
+		mbox_read_words(&ack, hub->mbox2_base + hub->mbox2_recv_ctrl_off,
 				sizeof(ack));
 		spin_lock_irqsave(&hub->rx_lock, flags);
 		hub->last_ack = ack;
@@ -581,10 +583,10 @@ static irqreturn_t scp_mbox2_isr(int irq, void *data)
 		complete(&hub->ctrl_ack_done);
 	}
 
-	if (status & MBOX2_RECV_NOTIFY_BIT) {
+	if (status & hub->mbox2_recv_notify_bit) {
 		struct scp_sens_notify n;
 
-		mbox_read_words(&n, hub->mbox2_base + MBOX2_RECV_NOTIFY_OFF,
+		mbox_read_words(&n, hub->mbox2_base + hub->mbox2_recv_notify_off,
 				sizeof(n));
 		if (n.crc8 == scp_tiny_crc8(&n, offsetof(struct scp_sens_notify, crc8))) {
 			switch (n.command) {
@@ -1051,6 +1053,28 @@ static void scp_init_work_fn(struct work_struct *work)
 		 hub->num_sensors);
 }
 
+static int scp_get_mbox2_pins(struct mtk_scp_hub *hub)
+{
+	u32 pins[2] = { MBOX2_DEF_RECV_CTRL_PIN, MBOX2_DEF_RECV_NOTIFY_PIN };
+	const char *prop = "mediatek,mbox2-recv-pins";
+	struct device *dev = hub->dev;
+	int ret;
+
+	if (device_property_present(dev, prop)) {
+		ret = device_property_read_u32_array(dev, prop, pins,
+						     ARRAY_SIZE(pins));
+		if (ret || pins[0] >= 32 || pins[1] >= 32 ||
+		    pins[0] == pins[1])
+			return dev_err_probe(dev, -EINVAL, "invalid %s\n", prop);
+	}
+
+	hub->mbox2_recv_ctrl_bit = BIT(pins[0]);
+	hub->mbox2_recv_ctrl_off = pins[0] * MBOX2_PIN_SLOT_BYTES;
+	hub->mbox2_recv_notify_bit = BIT(pins[1]);
+	hub->mbox2_recv_notify_off = pins[1] * MBOX2_PIN_SLOT_BYTES;
+	return 0;
+}
+
 static int mtk_scp_sensorhub_probe(struct platform_device *pdev)
 {
 	struct device *dev = &pdev->dev;
@@ -1118,6 +1142,9 @@ static int mtk_scp_sensorhub_probe(struct platform_device *pdev)
 
 	hub->shm_phys = rmem->base;
 	hub->shm_size = rmem->size;
+	ret = scp_get_mbox2_pins(hub);
+	if (ret)
+		return ret;
 	hub->shm_virt = devm_ioremap_wc(dev, hub->shm_phys, hub->shm_size);
 	if (!hub->shm_virt)
 		return -ENOMEM;
