@@ -8,10 +8,12 @@
 #include <linux/bitfield.h>
 #include <linux/cleanup.h>
 #include <linux/delay.h>
+#include <linux/gpio/consumer.h>
 #include <linux/i2c.h>
 #include <linux/mod_devicetable.h>
 #include <linux/module.h>
 #include <linux/mutex.h>
+#include <linux/property.h>
 #include <linux/regmap.h>
 #include <sound/soc.h>
 
@@ -35,6 +37,7 @@
 #define FS1599_ACCESS_LOCK		0x0000
 
 #define FS1599_RESET_RETRIES		5
+#define FS1599_DEFAULT_PULSES		2
 
 struct fs1599_bf_reg {
 	u8 reg;
@@ -46,8 +49,37 @@ struct fs1599_priv {
 	struct device *dev;
 	struct regmap *regmap;
 	struct mutex lock; /* serializes power and init sequences */
+	struct gpio_desc *enable;
+	u32 pulses;
 	bool initialized;
 };
+
+/*
+ * The amplifier output stage is gated by a one-wire enable pin: N short
+ * low pulses from high select the operating mode, as the vendor machine
+ * driver does (2 us low, 2 us high, then held high). I2C stays usable
+ * while the pin is low, so the register setup is redone after enabling.
+ */
+static void fs1599_pin_enable(struct fs1599_priv *fs)
+{
+	unsigned long flags;
+	u32 i;
+
+	gpiod_set_value(fs->enable, 0);
+	usleep_range(500, 600);
+
+	local_irq_save(flags);
+	for (i = 0; i < fs->pulses; i++) {
+		gpiod_set_value(fs->enable, 0);
+		udelay(2);
+		gpiod_set_value(fs->enable, 1);
+		udelay(2);
+	}
+	local_irq_restore(flags);
+
+	msleep(40);
+	fs->initialized = false;
+}
 
 /*
  * Default Class-K boost and analog front-end register sequence for FS1599
@@ -147,6 +179,9 @@ static int fs1599_start_up(struct fs1599_priv *fs)
 {
 	int ret;
 
+	if (fs->enable)
+		fs1599_pin_enable(fs);
+
 	if (!fs->initialized) {
 		ret = fs1599_hw_init(fs);
 		if (ret)
@@ -190,8 +225,15 @@ static int fs1599_shut_down(struct fs1599_priv *fs)
 
 	usleep_range(20000, 21000);
 
-	return regmap_write(fs->regmap, FS1599_REG_SYSCTRL,
-			    FS1599_SYSCTRL_PWDN);
+	ret = regmap_write(fs->regmap, FS1599_REG_SYSCTRL,
+			   FS1599_SYSCTRL_PWDN);
+
+	if (fs->enable) {
+		gpiod_set_value(fs->enable, 0);
+		usleep_range(5000, 5500);
+	}
+
+	return ret;
 }
 
 static int fs1599_drv_event(struct snd_soc_dapm_widget *w,
@@ -269,6 +311,14 @@ static int fs1599_i2c_probe(struct i2c_client *i2c)
 	if (ret)
 		return ret;
 	i2c_set_clientdata(i2c, fs);
+
+	fs->enable = devm_gpiod_get_optional(dev, "enable", GPIOD_OUT_LOW);
+	if (IS_ERR(fs->enable))
+		return dev_err_probe(dev, PTR_ERR(fs->enable),
+				     "failed to get enable GPIO\n");
+
+	fs->pulses = FS1599_DEFAULT_PULSES;
+	device_property_read_u32(dev, "foursemi,mode-pulses", &fs->pulses);
 
 	fs->regmap = devm_regmap_init_i2c(i2c, &fs1599_regmap_config);
 	if (IS_ERR(fs->regmap))
