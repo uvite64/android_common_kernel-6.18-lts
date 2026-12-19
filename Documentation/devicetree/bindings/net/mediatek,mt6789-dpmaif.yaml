@@ -1,0 +1,90 @@
+# SPDX-License-Identifier: (GPL-2.0-only OR BSD-2-Clause)
+%YAML 1.2
+---
+$id: http://devicetree.org/schemas/net/mediatek,mt6789-dpmaif.yaml#
+$schema: http://devicetree.org/meta-schemas/core.yaml#
+
+title: MediaTek MT6789 DPMAIF v1 Cellular Data-Plane DMA Engine
+
+maintainers:
+  - Matthias Brugger <matthias.bgg@gmail.com>
+  - AngeloGioacchino Del Regno <angelogioacchino.delregno@collabora.com>
+
+description:
+  The Data Plane Modem Application Interface (DPMAIF) v1 on MediaTek MT6789
+  provides high-throughput packet DMA rings (PIT/BAT downlink and DRB uplink)
+  between the application processor and the integrated Gen95 cellular modem.
+
+properties:
+  compatible:
+    const: mediatek,mt6789-dpmaif
+
+  reg:
+    items:
+      - description: Always-on UL configuration registers
+      - description: Always-on DL configuration registers
+      - description: Power-down UL ring registers
+      - description: Power-down DL ring registers
+      - description: Power-down miscellaneous IRQ and status registers
+      - description: Power-down MD-side miscellaneous registers
+      - description: Power-down internal SRAM registers
+
+  reg-names:
+    items:
+      - const: ao-ul
+      - const: ao-dl
+      - const: pd-ul
+      - const: pd-dl
+      - const: pd-misc
+      - const: pd-md-misc
+      - const: pd-sram
+
+  interrupts:
+    maxItems: 1
+
+  clocks:
+    items:
+      - description: DPMAIF main engine clock
+      - description: DPMAIF/CLDMA INFRA AXI bus clock
+
+  clock-names:
+    items:
+      - const: dpmaif
+      - const: bclk
+
+required:
+  - compatible
+  - reg
+  - reg-names
+  - interrupts
+  - clocks
+  - clock-names
+
+additionalProperties: false
+
+examples:
+  - |
+    #include <dt-bindings/clock/mt6789-clk.h>
+    #include <dt-bindings/interrupt-controller/arm-gic.h>
+    #include <dt-bindings/interrupt-controller/irq.h>
+    soc {
+        #address-cells = <2>;
+        #size-cells = <2>;
+
+        dpmaif@10014000 {
+            compatible = "mediatek,mt6789-dpmaif";
+            reg = <0x00 0x10014000 0x00 0x1000>,
+                  <0x00 0x10014400 0x00 0x1000>,
+                  <0x00 0x1022d000 0x00 0x1000>,
+                  <0x00 0x1022d100 0x00 0x1000>,
+                  <0x00 0x1022d400 0x00 0x1000>,
+                  <0x00 0x1022c000 0x00 0x1000>,
+                  <0x00 0x1022e000 0x00 0x1000>;
+            reg-names = "ao-ul", "ao-dl", "pd-ul", "pd-dl",
+                        "pd-misc", "pd-md-misc", "pd-sram";
+            interrupts = <GIC_SPI 241 IRQ_TYPE_LEVEL_HIGH>;
+            clocks = <&infracfg_ao CLK_IFRAO_DPMAIF_MAIN>,
+                     <&infracfg_ao CLK_IFRAO_CLDMA_BCLK>;
+            clock-names = "dpmaif", "bclk";
+        };
+    };
