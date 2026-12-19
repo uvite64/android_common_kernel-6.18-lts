@@ -120,6 +120,16 @@ config MTK_T7XX
 
 	  If unsure, say N.
 
+config MTK_CCCI
+	tristate "MediaTek MT6789 CCCI WWAN driver"
+	depends on MTK_CCCI_SOC
+	help
+	  Exposes the modem of the MediaTek MT6789 SoC as a WWAN device,
+	  with an AT control port on CCIF and the DPMAIF data path.
+
+	  To compile this driver as a module, choose M here: the module will
+	  be called mtk_ccci_wwan.
+
 endif # WWAN
 
 endmenu
